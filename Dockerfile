@@ -14,11 +14,12 @@ COPY packages ./packages
 
 RUN pnpm install --frozen-lockfile
 
-# Build every package and generate the Prisma client.
+# Generate the Prisma client BEFORE building, so the infrastructure package's
+# tsc compilation has the generated @prisma/client types available.
 # (Do NOT run `prisma db push` here — there's no database at build time.
 #  The schema is pushed at container startup against the mounted volume.)
-RUN pnpm -r build \
- && pnpm --filter @job-search-bot/infrastructure exec prisma generate
+RUN pnpm --filter @job-search-bot/infrastructure exec prisma generate \
+ && pnpm -r build
 
 # ---- Runtime stage ----
 FROM node:20-slim AS runtime
