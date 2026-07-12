@@ -1,0 +1,23 @@
+import { OpenAIProvider, setDefaultModelProvider, setOpenAIAPI } from "@openai/agents";
+
+/**
+ * Configures the OpenAI Agents SDK to use Google Gemini via its
+ * OpenAI-compatible endpoint.
+ *
+ * Gemini supports the OpenAI Chat Completions API format at:
+ *   https://generativelanguage.googleapis.com/v1beta/openai/
+ *
+ * Uses Chat Completions mode since Gemini implements the OpenAI
+ * chat completions wire format, not the Responses API.
+ * Model name maps to Gemini models: "gemini-2.0-flash", "gemini-2.5-pro", etc.
+ */
+export function configureGeminiProvider(apiKey: string, _model = "gemini-2.0-flash"): void {
+  setOpenAIAPI("chat_completions");
+
+  const provider = new OpenAIProvider({
+    apiKey,
+    baseURL: "https://generativelanguage.googleapis.com/v1beta/openai/",
+  });
+
+  setDefaultModelProvider(provider);
+}

@@ -1,0 +1,109 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+model User {
+  id              String   @id @default(cuid())
+  telegramChatId  String   @unique
+  skills          String   @default("[]")
+  experience      String?
+  preferredSalary String?  @map("preferred_salary")
+  preferredLocLat Float?   @map("preferred_loc_lat")
+  preferredLocLng Float?   @map("preferred_loc_lng")
+  preferredRemote Boolean  @default(false)
+  maxSearchDist   Float    @default(50) @map("max_search_distance")
+  visaSponsorship Boolean  @default(false)
+  language        String   @default("en")
+  companyPriorities String @default("[]") @map("company_priorities")
+  notifEnabled    Boolean  @default(false) @map("notification_enabled")
+  searchInterval  String   @default("manual") @map("search_interval")
+  createdAt       DateTime @default(now()) @map("created_at")
+  updatedAt       DateTime @updatedAt @map("updated_at")
+
+  @@map("users")
+}
+
+model Job {
+  id               String   @id
+  title            String
+  company          String
+  description      String
+  url              String
+  locationCity     String   @map("location_city")
+  locationCountry  String   @default("AE") @map("location_country")
+  salaryMin        Float?   @map("salary_min")
+  salaryMax        Float?   @map("salary_max")
+  salaryCurrency   String?  @default("USD") @map("salary_currency")
+  employmentType   String   @default("full-time") @map("employment_type")
+  skills           String   @default("[]")
+  experience       String?
+  postedAt         DateTime @map("posted_at")
+  source           String
+  companyPriority  Int      @default(0) @map("company_priority")
+  visaSponsorship  Boolean  @default(false) @map("visa_sponsorship")
+  language         String   @default("en")
+  remote           Boolean  @default(false)
+  createdAt        DateTime @default(now()) @map("created_at")
+
+  @@index([company])
+  @@index([postedAt])
+  @@map("jobs")
+}
+
+model SearchHistory {
+  id          String   @id @default(cuid())
+  userId      String   @map("user_id")
+  query       String?
+  skills      String   @default("[]")
+  location    String?
+  remote      Boolean?
+  resultCount Int      @map("result_count")
+  createdAt   DateTime @default(now()) @map("created_at")
+
+  @@index([userId])
+  @@map("search_histories")
+}
+
+model SavedSearch {
+  id        String   @id @default(cuid())
+  userId    String   @map("user_id")
+  name      String
+  query     String?
+  skills    String   @default("[]")
+  location  String?
+  remote    Boolean?
+  chatId    String?  @map("chat_id")
+  createdAt DateTime @default(now()) @map("created_at")
+
+  @@unique([userId, name])
+  @@map("saved_searches")
+}
+
+model ConversationSession {
+  id            String   @id @default(cuid())
+  userId        String   @map("user_id")
+  chatId        String   @map("chat_id")
+  context       String   @default("{}")
+  lastMessageAt DateTime @default(now()) @map("last_message_at")
+  turnCount     Int      @default(0) @map("turn_count")
+  createdAt     DateTime @default(now()) @map("created_at")
+
+  @@index([userId, chatId])
+  @@map("conversation_sessions")
+}
+
+model UsageMetric {
+  id        String   @id @default(cuid())
+  userId    String   @map("user_id")
+  date      String   @map("date")
+  searches  Int      @default(0)
+  createdAt DateTime @default(now()) @map("created_at")
+
+  @@unique([userId, date])
+  @@map("usage_metrics")
+}
