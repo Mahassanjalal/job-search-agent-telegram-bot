@@ -3,6 +3,13 @@ FROM node:20-slim AS build
 
 WORKDIR /app
 
+# Install OpenSSL in the build stage so Prisma detects the right engine at generate
+# time (node:20-slim ships no openssl, which makes Prisma default to openssl-1.1.x
+# and fail to load its query engine). The runtime image also installs openssl 3.0,
+# so the engine generated here matches what runs later.
+RUN apt-get update && apt-get install -y --no-install-recommends openssl \
+ && rm -rf /var/lib/apt/lists/*
+
 # pnpm via corepack
 RUN corepack enable && corepack prepare pnpm@10.14.0 --activate
 
@@ -18,9 +25,11 @@ RUN pnpm install --frozen-lockfile
 # tsc compilation has the generated @prisma/client types available.
 # (Do NOT run `prisma db push` here — there's no database at build time.
 #  The schema is pushed at container startup against the mounted volume.
-#  --schema is required because the schema is not at Prisma's default location.)
+#  --schema MUST be absolute: `pnpm --filter ... exec` runs from the package dir
+#  (packages/infrastructure), so a relative path would wrongly resolve under that
+#  directory and never find the schema.)
 RUN pnpm --filter @job-search-bot/infrastructure exec prisma generate \
-    --schema=packages/infrastructure/src/prisma/schema.prisma \
+    --schema=/app/packages/infrastructure/src/prisma/schema.prisma \
  && pnpm -r build
 
 # ---- Runtime stage ----
@@ -46,7 +55,8 @@ ENV NODE_ENV=production
 ENV PLAYWRIGHT_HEADLESS=true
 
 # Ensure the SQLite schema exists on the mounted volume, then start the bot.
-RUN printf '#!/bin/sh\nset -e\npnpm --filter @job-search-bot/infrastructure exec prisma db push --skip-generate --accept-data-loss --schema=packages/infrastructure/src/prisma/schema.prisma\npnpm --filter @job-search-bot/telegram start\n' > /app/start.sh \
+# --schema is absolute for the same reason as the build stage.
+RUN printf '#!/bin/sh\nset -e\npnpm --filter @job-search-bot/infrastructure exec prisma db push --skip-generate --accept-data-loss --schema=/app/packages/infrastructure/src/prisma/schema.prisma\npnpm --filter @job-search-bot/telegram start\n' > /app/start.sh \
  && chmod +x /app/start.sh
 
 CMD ["/app/start.sh"]
