@@ -34,7 +34,16 @@ export class PlaywrightBrowserClient implements IBrowserClient {
       await page.goto(url, { waitUntil: "domcontentloaded", timeout: options?.timeout ?? 30_000 });
 
       if (options?.waitForSelector) {
-        await page.waitForSelector(options.waitForSelector, { timeout: 15_000, state: "attached" });
+        // A missing job-list selector should not abort the whole fetch — Indeed/LinkedIn
+        // markup changes often, so return whatever HTML loaded and let the scraper cope.
+        try {
+          await page.waitForSelector(options.waitForSelector, { timeout: 15_000, state: "attached" });
+        } catch (selectorError) {
+          this.deps.logger.warn(
+            { url, selector: options.waitForSelector, error: selectorError instanceof Error ? selectorError.message : String(selectorError) },
+            "PlaywrightBrowserClient: selector not found, returning loaded HTML",
+          );
+        }
       }
 
       // Give lazy-loaded cards a moment to render after the selector appears.

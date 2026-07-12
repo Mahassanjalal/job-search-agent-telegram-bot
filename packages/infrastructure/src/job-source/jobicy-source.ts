@@ -76,9 +76,11 @@ export class JobicySource implements IJobSource {
 
   private mapCountryToGeo(country: string): string | undefined {
     // Slugs verified against Jobicy's geo list (/api/v2/remote-jobs?get=locations).
+    // Jobicy is a remote-jobs board and only lists these regions; for any country
+    // not present (e.g. Saudi Arabia, Qatar, Kuwait) we return undefined so the
+    // caller omits `geo` and fetches global remote roles instead of a 400.
     const map: Record<string, string> = {
-      AE: "united-arab-emirates", SA: "saudi-arabia", QA: "qatar", KW: "kuwait",
-      OM: "oman", BH: "bahrain", US: "usa", GB: "uk",
+      AE: "united-arab-emirates", US: "usa", GB: "uk",
       DE: "europe", FR: "europe", ES: "europe", IT: "europe", NL: "europe", IE: "europe",
       CA: "canada", AU: "australia", IN: "asia", SG: "asia", JP: "asia", CN: "asia",
       PK: "asia", EG: "africa", JO: "asia", LB: "asia", IQ: "asia",

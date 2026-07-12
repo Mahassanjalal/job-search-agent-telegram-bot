@@ -23,7 +23,8 @@ export class IndeedSource implements IJobSource {
 
     const searchUrl = this.buildSearchUrl(query, criteria);
     const htmlResult = await this.deps.browserClient.fetchPageHtml(searchUrl, {
-      waitForSelector: "#resultsCol, .jobsearch-ResultsList, [data-testid='jobs-list']",
+      waitForSelector:
+        "#resultsCol, .jobsearch-ResultsList, [data-testid='jobs-list'], .job_seen_beacon, [data-testid='jobListing']",
       timeout: 45_000,
     });
 

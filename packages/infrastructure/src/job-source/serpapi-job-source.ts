@@ -16,6 +16,16 @@ export class SerpApiJobSource implements IJobSource {
   public readonly name = "serpapi_google_jobs";
   private readonly deps: SerpApiJobSourceDependencies;
 
+  // SerpAPI's `location` wants a real region name (e.g. "Saudi Arabia"), not an
+  // ISO code — passing "SA" yields a 400 "Unsupported location".
+  private static readonly COUNTRY_NAMES: Record<string, string> = {
+    AE: "United Arab Emirates", SA: "Saudi Arabia", QA: "Qatar", KW: "Kuwait",
+    OM: "Oman", BH: "Bahrain", EG: "Egypt", JO: "Jordan", LB: "Lebanon",
+    IQ: "Iraq", US: "United States", GB: "United Kingdom", CA: "Canada",
+    DE: "Germany", FR: "France", IN: "India", PK: "Pakistan", SG: "Singapore",
+    AU: "Australia",
+  };
+
   constructor(deps: SerpApiJobSourceDependencies) {
     this.deps = deps;
   }
@@ -27,8 +37,10 @@ export class SerpApiJobSource implements IJobSource {
     );
 
     const query = criteria.query ?? criteria.skills.join(" ");
+    // SerpAPI's `location` expects a real region name (e.g. "Riyadh, Saudi Arabia"),
+    // not an ISO code — passing "Riyadh, SA" returns 400 "Unsupported location".
     const location = criteria.location?.city
-      ? `${criteria.location.city}, ${criteria.location.country}`
+      ? `${criteria.location.city}, ${SerpApiJobSource.COUNTRY_NAMES[criteria.location.country] ?? criteria.location.country}`
       : undefined;
 
     const params = new URLSearchParams({
