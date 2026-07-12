@@ -75,6 +75,18 @@ export class JobSearchService {
 
     rankedJobs.sort((a, b) => b.score - a.score);
 
+    this.deps.logger.info(
+      {
+        userId: request.userId,
+        dbReturned: searchResult.jobs.length,
+        ranked: rankedJobs.length,
+        topScore: rankedJobs[0] ? Math.round(rankedJobs[0].score * 100) / 100 : 0,
+        topJob: rankedJobs[0] ? `${rankedJobs[0].job.title} @ ${rankedJobs[0].job.company}` : null,
+        usedProfile: Boolean(profile),
+      },
+      "JobSearchService.searchJobs: RANKED results",
+    );
+
     return {
       jobs: rankedJobs.map((r) => ({
         id: r.job.id,
@@ -97,15 +109,27 @@ export class JobSearchService {
   }
 
   public async planSearchIntent(userMessage: string): Promise<JobSearchRequestDto | null> {
+    this.deps.logger.info({ message: userMessage }, "JobSearchService.planSearchIntent: REQUEST (running PlannerAgent)");
     try {
       const result = await run(this.plannerAgent, userMessage);
 
       const raw = result.finalOutput;
-      if (!raw) return null;
+      if (!raw) {
+        this.deps.logger.warn({ message: userMessage }, "JobSearchService.planSearchIntent: agent returned empty output, falling back to regex");
+        return null;
+      }
 
       const output = typeof raw === "string" ? JSON.parse(raw) : raw;
 
-      if (output.intent !== "search") return null;
+      this.deps.logger.info(
+        { intent: output.intent, extractedCriteria: output.extractedCriteria },
+        "JobSearchService.planSearchIntent: RESPONSE (agent parsed intent)",
+      );
+
+      if (output.intent !== "search") {
+        this.deps.logger.info({ intent: output.intent }, "JobSearchService.planSearchIntent: non-search intent, returning help");
+        return null;
+      }
 
       return {
         userId: "",
@@ -116,7 +140,10 @@ export class JobSearchService {
         maxResults: 10,
       };
     } catch (error) {
-      this.deps.logger.error({ error }, "JobSearchService.planSearchIntent failed");
+      this.deps.logger.error(
+        { error: error instanceof Error ? error.message : String(error), message: userMessage },
+        "JobSearchService.planSearchIntent: AGENT FAILED, falling back to regex keyword extraction",
+      );
       // Fallback: extract clean keywords from raw message
       const cleaned = userMessage
         // Strip leading action phrases like "Find me", "Search for", etc.

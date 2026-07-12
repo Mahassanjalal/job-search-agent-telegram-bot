@@ -24,8 +24,9 @@ export class HttpClient implements IHttpClient {
   public async request<T>(options: HttpRequestOptions): Promise<Result<T, HttpError>> {
     const { method, url, headers, body, timeout = 30_000 } = options;
 
-    this.deps.logger.info({ method, url }, "HttpClient.request");
+    this.deps.logger.info({ method, url, headers }, "HttpClient.request START");
 
+    const startedAt = Date.now();
     try {
       const init: RequestInit = {
         method,
@@ -45,10 +46,12 @@ export class HttpClient implements IHttpClient {
 
       if (body !== undefined && method !== "GET") {
         init.body = JSON.stringify(body);
+        this.deps.logger.debug({ body: init.body }, "HttpClient.request BODY");
       }
 
       const response: Response = await fetch(url, init);
       const responseBody = await response.text();
+      const durationMs = Date.now() - startedAt;
 
       if (!response.ok) {
         const error = new HttpError(
@@ -63,13 +66,25 @@ export class HttpClient implements IHttpClient {
 
       // APIs may return empty bodies on success; tolerate that.
       if (responseBody.trim() === "") {
+        this.deps.logger.info(
+          { url, statusCode: response.status, durationMs, body: "(empty)" },
+          "HttpClient.request OK",
+        );
         return ok({} as T);
       }
 
       try {
         const parsed = JSON.parse(responseBody) as T;
+        this.deps.logger.info(
+          { url, statusCode: response.status, durationMs, body: responseBody.slice(0, 500) },
+          "HttpClient.request OK",
+        );
         return ok(parsed);
       } catch {
+        this.deps.logger.warn(
+          { url, statusCode: response.status, durationMs, body: responseBody.slice(0, 500) },
+          "HttpClient.request returned non-JSON body",
+        );
         return fail(new HttpError("Invalid JSON response", { url, method }, response.status, false));
       }
     } catch (error) {

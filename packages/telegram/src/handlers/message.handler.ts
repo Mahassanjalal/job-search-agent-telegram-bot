@@ -19,7 +19,7 @@ export class MessageHandler {
     const chatId = ctx.chat?.id.toString();
     if (!userId || !chatId) return;
 
-    this.deps.logger.info({ userId, messageLength: messageText.length }, "MessageHandler.handleMessage");
+    this.deps.logger.info({ userId, chatId, message: messageText }, "MessageHandler.handleMessage: RECEIVED");
 
     await ctx.replyWithChatAction("typing");
 
@@ -29,6 +29,10 @@ export class MessageHandler {
       switch (result.type) {
         case "job_search": {
           const formatted = formatJobSearchResults(result.data);
+          this.deps.logger.info(
+            { userId, chatId, jobsReturned: result.data.jobs.length, messages: formatted.messages.length },
+            "MessageHandler.handleMessage: SENDING job_search response",
+          );
           for (const msg of formatted.messages) {
             await ctx.reply(msg.text, { parse_mode: msg.parseMode });
           }
@@ -37,16 +41,27 @@ export class MessageHandler {
               "💡 *Tip:* Say `Save this search as <name>` to save for later",
               { parse_mode: "MarkdownV2" },
             );
+          } else if ((result.data as { _ingestionFailed?: boolean })._ingestionFailed) {
+            // All job sources failed to respond (network/scrape blocked). Be
+            // honest instead of leaving the user with a silent empty list.
+            await ctx.reply(
+              escapeMarkdownV2(
+                "I couldn't reach any job sources just now (they may be blocked or rate-limited in this environment). Please try again later, or check the bot logs for details.",
+              ),
+              { parse_mode: "MarkdownV2" },
+            );
           }
           break;
         }
         case "profile": {
           const formatted = formatProfileResponse(result.data);
+          this.deps.logger.info({ userId, chatId }, "MessageHandler.handleMessage: SENDING profile response");
           await ctx.reply(formatted.text, { parse_mode: formatted.parseMode });
           break;
         }
         case "help":
         case "error": {
+          this.deps.logger.info({ userId, chatId, type: result.type, code: "code" in result ? result.code : undefined }, "MessageHandler.handleMessage: SENDING help/error response");
           await ctx.reply(escapeMarkdownV2(result.message), { parse_mode: "MarkdownV2" });
           break;
         }

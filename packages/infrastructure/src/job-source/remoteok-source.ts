@@ -73,7 +73,7 @@ export class RemoteOkSource implements IJobSource {
 
   private parseSalary(salary?: string) {
     if (!salary) return undefined;
-    const match = salary.match(/(?:USD?|\\$)?\s*(\d{1,3}(?:,\d{3})+|\d+)(k|m)?(?:\s*-\s*(?:USD?|\\$)?\s*(\d{1,3}(?:,\d{3})+|\d+)(k|m)?)?/i);
+    const match = salary.match(/(?:USD?|\$)?\s*(\d{1,3}(?:,\d{3})+|\d+)(k|m)?(?:\s*-\s*(?:USD?|\$)?\s*(\d{1,3}(?:,\d{3})+|\d+)(k|m)?)?/i);
     if (!match) return undefined;
     const minStr = match[1];
     const minMultiplier = match[2]?.toLowerCase();

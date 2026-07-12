@@ -4,7 +4,7 @@ import {
   PrismaJobRepository,
   PrismaUserRepository,
   HttpClient,
-  // SerpApiJobSource, // disabled: paid API, too expensive at scale
+  SerpApiJobSource,
   PlaywrightBrowserClient,
   JobicySource,
   RemoteOkSource,
@@ -49,13 +49,14 @@ async function main(): Promise<void> {
     logger.child({ module: "usage_repo" }),
   );
 
-  // Job sources: free/public sources only. SerpAPI is disabled to avoid API costs.
+  // Job sources: SerpAPI aggregates Google Jobs (LinkedIn, Indeed, Bayt, Glassdoor)
+  // for broader coverage and better GCC support, plus the free/public sources.
   const jobSources = [
-    // new SerpApiJobSource({
-    //   httpClient,
-    //   logger: logger.child({ module: "serpapi" }),
-    //   apiKey: env.SERPAPI_API_KEY ?? "",
-    // }),
+    new SerpApiJobSource({
+      httpClient,
+      logger: logger.child({ module: "serpapi" }),
+      apiKey: env.SERPAPI_API_KEY ?? "",
+    }),
     new JobicySource({
       httpClient,
       logger: logger.child({ module: "jobicy" }),

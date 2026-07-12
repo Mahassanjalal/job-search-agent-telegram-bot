@@ -26,14 +26,20 @@ export class JobicySource implements IJobSource {
     }
 
     const url = `https://jobicy.com/api/v2/remote-jobs?${params.toString()}`;
+    this.deps.logger.info({ url }, "JobicySource: REQUEST");
     const result = await this.deps.httpClient.get<JobicyResponse>(url);
 
     if (result.ok) {
       const body = result.value;
-      if (!body.jobs?.length) return ok({ jobs: [], source: this.name });
+      if (!body.jobs?.length) {
+        this.deps.logger.info({ url, jobs: 0 }, "JobicySource: RESPONSE (empty)");
+        return ok({ jobs: [], source: this.name });
+      }
       const jobs = body.jobs.map((item, i) => this.mapToJob(item, i, criteria));
+      this.deps.logger.info({ url, jobs: jobs.length }, "JobicySource: RESPONSE (mapped jobs)");
       return ok({ jobs, source: this.name });
     }
+    this.deps.logger.error({ url, statusCode: result.error.statusCode, error: result.error.message }, "JobicySource: REQUEST FAILED");
     return fail(result.error);
   }
 

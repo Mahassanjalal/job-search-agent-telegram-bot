@@ -55,9 +55,13 @@ export class JobIngestionService {
     // 1) FETCH IN PARALLEL — all sources run concurrently instead of sequentially.
     const results = await Promise.allSettled(
       this.deps.jobSources.map(async (source) => {
-        this.deps.logger.info({ source: source.name }, "Fetching from job source");
+        this.deps.logger.info({ source: source.name }, "JobIngestionService: FETCHING from source");
         const result = await source.search(criteria);
         if (!result.ok) {
+          this.deps.logger.error(
+            { source: source.name, statusCode: result.error.statusCode, error: result.error.message },
+            "JobIngestionService: SOURCE FAILED",
+          );
           throw Object.assign(new Error(result.error.message), {
             source: source.name,
             statusCode: result.error.statusCode,
@@ -65,7 +69,7 @@ export class JobIngestionService {
         }
         this.deps.logger.info(
           { source: source.name, count: result.value.jobs.length },
-          "Jobs fetched from source",
+          "JobIngestionService: SOURCE RESPONSE received",
         );
         return result.value.jobs;
       }),
@@ -81,7 +85,6 @@ export class JobIngestionService {
         const reason = r.reason as Error & { source?: string };
         const source = reason.source ?? "unknown";
         failed.push({ source, error: reason.message });
-        this.deps.logger.error({ source, error: reason.message }, "Failed to fetch jobs from source");
       }
     }
 
@@ -90,16 +93,26 @@ export class JobIngestionService {
     // 3) DEDUPE ACROSS SOURCES — collapse the same posting scraped from multiple
     // providers (e.g. LinkedIn + Indeed) into a single record.
     const unique = dedupeJobs(combined);
+    const duplicatesRemoved = fetched - unique.length;
+
+    this.deps.logger.info(
+      { fetched, duplicatesRemoved, unique: unique.length },
+      "JobIngestionService: DEDUPED across sources",
+    );
 
     // 4) PERSIST — saveMany skips rows that already exist (stable per-source id).
     let inserted = 0;
     const saveResult = await this.deps.jobRepository.saveMany(unique);
     if (saveResult.ok) {
       inserted = saveResult.value.length;
+      this.deps.logger.info(
+        { requested: unique.length, inserted },
+        "JobIngestionService: PERSISTED unique jobs",
+      );
     } else {
       this.deps.logger.error(
-        { error: saveResult.error.message },
-        "Failed to persist jobs",
+        { error: saveResult.error.message, requested: unique.length },
+        "JobIngestionService: PERSIST FAILED",
       );
     }
 

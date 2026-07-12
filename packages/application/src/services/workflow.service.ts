@@ -128,7 +128,14 @@ export class WorkflowService {
       { fetched: summary.fetched, unique: summary.unique, inserted: summary.inserted, failed: summary.failed.length },
       "WorkflowService.runSearch ingested jobs",
     );
-    return this.jobSearchService.searchJobs(plan);
+
+    const result = await this.jobSearchService.searchJobs(plan);
+    // Surface ingestion health to the caller so the bot can tell the user when
+    // every source failed (instead of a silent empty result list).
+    if (summary.fetched === 0 && summary.failed.length > 0) {
+      (result as { _ingestionFailed?: boolean })._ingestionFailed = true;
+    }
+    return result;
   }
 
   async handleStatus(userId: string): Promise<WorkflowResult> {

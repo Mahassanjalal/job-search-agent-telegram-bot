@@ -14,23 +14,32 @@ export class UserProfileTool {
   }
 
   public async getProfile(userId: string): Promise<UserProfile | null> {
-    this.deps.logger.info({ userId }, "UserProfileTool.getProfile");
+    this.deps.logger.info({ userId }, "UserProfileTool.getProfile: REQUEST");
 
     const result = await this.deps.userRepository.findById(userId);
 
     return result.match({
-      ok: (profile) => profile,
-      err: (_error) => null,
+      ok: (profile) => {
+        this.deps.logger.info({ userId, found: Boolean(profile), skills: profile?.skills.length ?? 0 }, "UserProfileTool.getProfile: RESPONSE");
+        return profile;
+      },
+      err: (_error) => {
+        this.deps.logger.warn({ userId }, "UserProfileTool.getProfile: not found (returning null)");
+        return null;
+      },
     });
   }
 
   public async saveProfile(profile: UserProfile): Promise<UserProfile> {
-    this.deps.logger.info({ userId: profile.userId }, "UserProfileTool.saveProfile");
+    this.deps.logger.info({ userId: profile.userId }, "UserProfileTool.saveProfile: REQUEST");
 
     const result = await this.deps.userRepository.save(profile);
 
     return result.match({
-      ok: (saved) => saved,
+      ok: (saved) => {
+        this.deps.logger.info({ userId: saved.userId }, "UserProfileTool.saveProfile: RESPONSE (saved)");
+        return saved;
+      },
       err: (error) => {
         this.deps.logger.error({ error: error.message, userId: profile.userId }, "UserProfileTool.saveProfile failed");
         throw error;

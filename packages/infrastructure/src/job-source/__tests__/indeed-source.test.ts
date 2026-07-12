@@ -64,7 +64,7 @@ describe("IndeedSource", () => {
     expect(second.title).toBe("Senior Developer");
     expect(second.company).toBe("Another Company");
     expect(second.location.city).toBe("New York");
-    expect(second.salary).toEqual({ min: 120, max: 150, currency: "USD" });
+    expect(second.salary).toEqual({ min: 120000, max: 150000, currency: "USD" });
   });
 
   it("returns empty result when no cards are found", async () => {
