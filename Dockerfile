@@ -6,8 +6,10 @@ WORKDIR /app
 # pnpm via corepack
 RUN corepack enable && corepack prepare pnpm@10.14.0 --activate
 
-# Install deps (lockfile + workspace manifests only; full source is already in ./packages)
-COPY pnpm-workspace.yaml pnpm-lock.yaml package.json ./
+# Install deps (lockfile + workspace manifests only; full source is already in ./packages).
+# tsconfig.base.json MUST be copied too — every package's tsconfig extends it; without
+# it, tsc falls back to defaults (esModuleInterop off) and fails on dotenv/zod imports.
+COPY pnpm-workspace.yaml pnpm-lock.yaml package.json tsconfig.base.json ./
 COPY packages ./packages
 
 RUN pnpm install --frozen-lockfile
