@@ -1,5 +1,5 @@
 import type { IJobRepository, ILogger, IJobSource, Job } from "@job-search-bot/core";
-import { createJobSearchCriteria, dedupeJobs } from "@job-search-bot/core";
+import { createJobSearchCriteria, dedupeJobs, resolveLocation } from "@job-search-bot/core";
 import type { JobSearchRequestDto } from "../dto/job-search.dto.js";
 
 export interface JobIngestionServiceDependencies {
@@ -41,11 +41,15 @@ export class JobIngestionService {
     // Build a clean search query — use skills if query is empty
     const query = request.query || request.skills?.join(" ") || "";
 
+    // Resolve the free-text location into a real { city, country } so GCC and other
+    // regions are honored by the downstream job sources (instead of a hardwired "AE").
+    const resolved = resolveLocation(request.location);
+
     const criteria = createJobSearchCriteria({
       query,
       skills: request.skills ?? [],
-      location: request.location
-        ? { city: request.location, country: "AE", remote: request.remote ?? false }
+      location: resolved
+        ? { city: resolved.city, country: resolved.country, remote: request.remote ?? false }
         : undefined,
       remote: request.remote,
       page: 0,

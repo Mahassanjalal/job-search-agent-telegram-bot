@@ -39,7 +39,7 @@ export {
   createJobSearchCriteria,
 } from "./domain/job-search-criteria.js";
 export { SalaryRangeSchema, type SalaryRange, createSalaryRange } from "./domain/salary-range.js";
-export { LocationSchema, type Location, createLocation } from "./domain/location.js";
+export { LocationSchema, type Location, createLocation, resolveLocation } from "./domain/location.js";
 export { EmailSchema, type Email, createEmail } from "./domain/email.js";
 export {
   RankingFactorsSchema,

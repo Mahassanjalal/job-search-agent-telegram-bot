@@ -75,11 +75,13 @@ export class JobicySource implements IJobSource {
   }
 
   private mapCountryToGeo(country: string): string | undefined {
+    // Slugs verified against Jobicy's geo list (/api/v2/remote-jobs?get=locations).
     const map: Record<string, string> = {
-      AE: "uae", SA: "saudi-arabia", QA: "qatar", KW: "kuwait",
-      OM: "oman", BH: "bahrain", US: "usa", GB: "europe",
-      DE: "europe", FR: "europe", CA: "canada", AU: "australia",
-      IN: "asia", SG: "asia", JP: "asia", CN: "asia",
+      AE: "united-arab-emirates", SA: "saudi-arabia", QA: "qatar", KW: "kuwait",
+      OM: "oman", BH: "bahrain", US: "usa", GB: "uk",
+      DE: "europe", FR: "europe", ES: "europe", IT: "europe", NL: "europe", IE: "europe",
+      CA: "canada", AU: "australia", IN: "asia", SG: "asia", JP: "asia", CN: "asia",
+      PK: "asia", EG: "africa", JO: "asia", LB: "asia", IQ: "asia",
     };
     return map[country.toUpperCase()];
   }
