@@ -17,8 +17,10 @@ RUN pnpm install --frozen-lockfile
 # Generate the Prisma client BEFORE building, so the infrastructure package's
 # tsc compilation has the generated @prisma/client types available.
 # (Do NOT run `prisma db push` here — there's no database at build time.
-#  The schema is pushed at container startup against the mounted volume.)
+#  The schema is pushed at container startup against the mounted volume.
+#  --schema is required because the schema is not at Prisma's default location.)
 RUN pnpm --filter @job-search-bot/infrastructure exec prisma generate \
+    --schema=packages/infrastructure/src/prisma/schema.prisma \
  && pnpm -r build
 
 # ---- Runtime stage ----
@@ -44,7 +46,7 @@ ENV NODE_ENV=production
 ENV PLAYWRIGHT_HEADLESS=true
 
 # Ensure the SQLite schema exists on the mounted volume, then start the bot.
-RUN printf '#!/bin/sh\nset -e\npnpm --filter @job-search-bot/infrastructure exec prisma db push --skip-generate --accept-data-loss\npnpm --filter @job-search-bot/telegram start\n' > /app/start.sh \
+RUN printf '#!/bin/sh\nset -e\npnpm --filter @job-search-bot/infrastructure exec prisma db push --skip-generate --accept-data-loss --schema=packages/infrastructure/src/prisma/schema.prisma\npnpm --filter @job-search-bot/telegram start\n' > /app/start.sh \
  && chmod +x /app/start.sh
 
 CMD ["/app/start.sh"]
