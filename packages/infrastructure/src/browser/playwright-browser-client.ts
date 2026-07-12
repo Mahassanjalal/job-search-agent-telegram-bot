@@ -27,11 +27,18 @@ export class PlaywrightBrowserClient implements IBrowserClient {
       });
 
       const page = await context.newPage();
-      await page.goto(url, { waitUntil: "networkidle", timeout: options?.timeout ?? 30_000 });
+      // `networkidle` never settles on Indeed/LinkedIn (infinite scroll + live
+      // requests), so the goto would always hit the 30s timeout. Use
+      // `domcontentloaded` then wait for the job-list selector, which is enough
+      // for the scrapers to find cards.
+      await page.goto(url, { waitUntil: "domcontentloaded", timeout: options?.timeout ?? 30_000 });
 
       if (options?.waitForSelector) {
-        await page.waitForSelector(options.waitForSelector, { timeout: 10_000, state: "attached" });
+        await page.waitForSelector(options.waitForSelector, { timeout: 15_000, state: "attached" });
       }
+
+      // Give lazy-loaded cards a moment to render after the selector appears.
+      await page.waitForTimeout(1_500);
 
       const html = await page.content();
       await context.close();

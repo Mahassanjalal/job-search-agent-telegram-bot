@@ -6,6 +6,14 @@ export interface HttpClientDependencies {
   readonly logger: ILogger;
 }
 
+// Some job-board APIs (Jobicy, RemoteOK) reject requests with no/empty User-Agent
+// or a JSON Content-Type on GET, and return HTML/JSON that trips strict parsers.
+const DEFAULT_HEADERS: Record<string, string> = {
+  "User-Agent":
+    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36",
+  Accept: "application/json, text/plain, */*",
+};
+
 export class HttpClient implements IHttpClient {
   private readonly deps: HttpClientDependencies;
 
@@ -22,10 +30,17 @@ export class HttpClient implements IHttpClient {
       const init: RequestInit = {
         method,
         headers: {
-          "Content-Type": "application/json",
+          ...DEFAULT_HEADERS,
+          // Only set JSON Content-Type when we actually send a body. Setting it on
+          // GET requests makes some job APIs return 400.
+          ...(body !== undefined && method !== "GET"
+            ? { "Content-Type": "application/json" }
+            : {}),
           ...headers,
         },
-        signal: AbortSignal.timeout(timeout),
+        // node-fetch v3 handles timeouts via its own `timeout` option (ms), not AbortSignal.
+        // It isn't in the DOM RequestInit type, so we add it after construction.
+        ...({ timeout } as Partial<RequestInit>),
       };
 
       if (body !== undefined && method !== "GET") {
@@ -42,12 +57,21 @@ export class HttpClient implements IHttpClient {
           response.status,
           response.status >= 500,
         );
-        this.deps.logger.error({ url, statusCode: response.status, body: responseBody }, "HttpClient request failed");
+        this.deps.logger.error({ url, statusCode: response.status, body: responseBody.slice(0, 500) }, "HttpClient request failed");
         return fail(error);
       }
 
-      const parsed = JSON.parse(responseBody) as T;
-      return ok(parsed);
+      // APIs may return empty bodies on success; tolerate that.
+      if (responseBody.trim() === "") {
+        return ok({} as T);
+      }
+
+      try {
+        const parsed = JSON.parse(responseBody) as T;
+        return ok(parsed);
+      } catch {
+        return fail(new HttpError("Invalid JSON response", { url, method }, response.status, false));
+      }
     } catch (error) {
       const httpError = new HttpError(
         error instanceof Error ? error.message : "Unknown HTTP error",

@@ -1,11 +1,22 @@
-import type { IJobRepository, ILogger, IJobSource } from "@job-search-bot/core";
-import { createJobSearchCriteria } from "@job-search-bot/core";
+import type { IJobRepository, ILogger, IJobSource, Job } from "@job-search-bot/core";
+import { createJobSearchCriteria, dedupeJobs } from "@job-search-bot/core";
 import type { JobSearchRequestDto } from "../dto/job-search.dto.js";
 
 export interface JobIngestionServiceDependencies {
   readonly jobRepository: IJobRepository;
   readonly jobSources: readonly IJobSource[];
   readonly logger: ILogger;
+}
+
+export interface IngestionSummary {
+  /** Total jobs collected before dedup (sum of all sources, incl. cross-source dupes). */
+  readonly fetched: number;
+  /** Unique jobs after cross-source dedup. */
+  readonly unique: number;
+  /** Unique jobs actually inserted (existing rows skipped). */
+  readonly inserted: number;
+  /** Sources that failed (name -> error message). */
+  readonly failed: ReadonlyArray<{ source: string; error: string }>;
 }
 
 export class JobIngestionService {
@@ -15,7 +26,13 @@ export class JobIngestionService {
     this.deps = deps;
   }
 
-  public async fetchAndPersist(request: JobSearchRequestDto): Promise<number> {
+  /**
+   * Fetch every configured job source concurrently, combine their results,
+   * drop duplicates that appear across multiple providers, and persist the
+   * unique set. Failures of individual sources are isolated — one bad source
+   * does not abort the others.
+   */
+  public async fetchAndPersist(request: JobSearchRequestDto): Promise<IngestionSummary> {
     this.deps.logger.info(
       { query: request.query, skills: request.skills, location: request.location },
       "JobIngestionService.fetchAndPersist",
@@ -35,37 +52,62 @@ export class JobIngestionService {
       limit: 20,
     });
 
-    let totalInserted = 0;
-
-    for (const source of this.deps.jobSources) {
-      this.deps.logger.info({ source: source.name }, "Fetching from job source");
-
-      const result = await source.search(criteria);
-
-      if (result.ok) {
-        const sourceResult = result.value;
+    // 1) FETCH IN PARALLEL — all sources run concurrently instead of sequentially.
+    const results = await Promise.allSettled(
+      this.deps.jobSources.map(async (source) => {
+        this.deps.logger.info({ source: source.name }, "Fetching from job source");
+        const result = await source.search(criteria);
+        if (!result.ok) {
+          throw Object.assign(new Error(result.error.message), {
+            source: source.name,
+            statusCode: result.error.statusCode,
+          });
+        }
         this.deps.logger.info(
-          { source: source.name, count: sourceResult.jobs.length },
+          { source: source.name, count: result.value.jobs.length },
           "Jobs fetched from source",
         );
+        return result.value.jobs;
+      }),
+    );
 
-        const saveResult = await this.deps.jobRepository.saveMany(sourceResult.jobs);
-        if (saveResult.ok) {
-          totalInserted += saveResult.value.length;
-        } else {
-          this.deps.logger.error(
-            { source: source.name, error: saveResult.error.message },
-            "Failed to persist jobs from source",
-          );
-        }
+    // 2) COMBINE — flatten successful results; record failures.
+    const failed: Array<{ source: string; error: string }> = [];
+    const combined: Job[] = [];
+    for (const r of results) {
+      if (r.status === "fulfilled") {
+        combined.push(...r.value);
       } else {
-        this.deps.logger.error(
-          { source: source.name, error: result.error.message, statusCode: result.error.statusCode },
-          "Failed to fetch jobs from source",
-        );
+        const reason = r.reason as Error & { source?: string };
+        const source = reason.source ?? "unknown";
+        failed.push({ source, error: reason.message });
+        this.deps.logger.error({ source, error: reason.message }, "Failed to fetch jobs from source");
       }
     }
 
-    return totalInserted;
+    const fetched = combined.length;
+
+    // 3) DEDUPE ACROSS SOURCES — collapse the same posting scraped from multiple
+    // providers (e.g. LinkedIn + Indeed) into a single record.
+    const unique = dedupeJobs(combined);
+
+    // 4) PERSIST — saveMany skips rows that already exist (stable per-source id).
+    let inserted = 0;
+    const saveResult = await this.deps.jobRepository.saveMany(unique);
+    if (saveResult.ok) {
+      inserted = saveResult.value.length;
+    } else {
+      this.deps.logger.error(
+        { error: saveResult.error.message },
+        "Failed to persist jobs",
+      );
+    }
+
+    this.deps.logger.info(
+      { fetched, unique: unique.length, inserted, failedSources: failed.length },
+      "JobIngestionService.fetchAndPersist complete",
+    );
+
+    return { fetched, unique: unique.length, inserted, failed };
   }
 }

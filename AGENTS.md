@@ -84,6 +84,8 @@ Dependency direction: `telegram → application → {agent, tools, infrastructur
   - `salary-range.ts` — `SalaryRangeSchema` (min/max/currency, min<=max), `createSalaryRange`.
   - `saved-search.ts`, `conversation-session.ts`, `usage-metric.ts`, `email.ts` — entities + factories.
   - `job-id.ts` — `createStableJobId` (sha256 of source+title+company+date+url → `${source}_${hash}`). Dedup key for job sources.
+    Also `createJobDedupeKey` (source-**agnostic**: prefers normalized URL, falls back to title+company+date signature)
+    and `dedupeJobs` (drops cross-source duplicates, preserves order) — used by `JobIngestionService`.
 - **`ports/`** — interfaces (the contract layer): `IJobRepository`, `IUserRepository`, `ISavedSearchRepository`, `IConversationRepository`, `IUsageRepository`, `ICacheRepository`, `IHttpClient`, `IBrowserClient`, `IJobSource`, `ILogger`.
 
 ### `packages/agent`
@@ -111,8 +113,12 @@ Business logic. DTOs in `src/dto/` (`job-search.dto.ts`, `user-profile.dto.ts`).
   uses `JobSearchTool` + `UserProfileTool`, then ranks via core's `calculateRankingFactors`/
   `calculateOverallScore` (deterministic). `planSearchIntent()` runs the planner agent;
   on failure falls back to regex keyword extraction.
-- `services/job-ingestion.service.ts` — `JobIngestionService.fetchAndPersist()` iterates
-  `IJobSource[]`, builds `JobSearchCriteria` (note: **hardcodes `country: "AE"`**), saves via `IJobRepository.saveMany`.
+- `services/job-ingestion.service.ts` — `JobIngestionService.fetchAndPersist()` runs **all
+  `IJobSource[]` concurrently** via `Promise.allSettled`, then **combines** results,
+  **dedupes across sources** (`dedupeJobs` from core, source-agnostic key), and persists the
+  unique set via `IJobRepository.saveMany`. Returns an `IngestionSummary` (`fetched`, `unique`,
+  `inserted`, `failed`). Note: builds `JobSearchCriteria` with **hardcoded `country: "AE"`**.
+  Individual source failures are isolated (logged, not aborting the batch).
 - `services/conversation.service.ts` — session get-or-create + context update + 7-day cleanup.
 - `services/saved-search.service.ts` — list/save/delete saved searches.
 - `services/notification.service.ts` — `subscribe/unsubscribe` (only flips profile flags; **no scheduler/cron exists**).
@@ -196,7 +202,7 @@ Telegram message
       • if intent !== "search" → help message
       • optional "save this search as <name>" regex → savedSearchService.save
       • runSearch(plan):
-          – JobIngestionService.fetchAndPersist  → iterates jobSources → jobRepository.saveMany
+          – JobIngestionService.fetchAndPersist  → runs jobSources **in parallel** (Promise.allSettled) → combines → dedupes across sources (`dedupeJobs`, source-agnostic key) → persists unique set via `IJobRepository.saveMany` (returns `IngestionSummary`)
           – JobSearchService.searchJobs          → JobSearchTool → jobRepository.search
                                                   → core ranking (calculateRankingFactors/Score)
   → formatJobSearchResults (markdown.formatter, 4096 split) → ctx.reply(s)

@@ -11,8 +11,13 @@ import { OpenAIProvider, setDefaultModelProvider, setOpenAIAPI } from "@openai/a
  * chat completions wire format, not the Responses API.
  * Model name maps to Gemini models: "gemini-2.0-flash", "gemini-2.5-pro", etc.
  */
-export function configureGeminiProvider(apiKey: string, _model = "gemini-2.0-flash"): void {
+export function configureGeminiProvider(apiKey: string, model = "gemini-2.0-flash"): void {
   setOpenAIAPI("chat_completions");
+
+  // The SDK resolves the model name via the OPENAI_DEFAULT_MODEL env var when the
+  // Agent doesn't specify one. If we don't set it, the SDK defaults to "gpt-4o",
+  // which Gemini's OpenAI-compatible endpoint rejects — so every agent run fails.
+  process.env.OPENAI_DEFAULT_MODEL = model;
 
   const provider = new OpenAIProvider({
     apiKey,

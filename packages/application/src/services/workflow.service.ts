@@ -121,7 +121,13 @@ export class WorkflowService {
   }
 
   private async runSearch(plan: Parameters<WorkflowService["jobSearchService"]["searchJobs"]>[0]) {
-    await this.jobIngestionService.fetchAndPersist(plan);
+    // Pipeline: parallel-fetch + combine + dedupe + persist, then prepare (rank),
+    // then the telegram layer sends the formatted results to the user.
+    const summary = await this.jobIngestionService.fetchAndPersist(plan);
+    this.deps.logger.info(
+      { fetched: summary.fetched, unique: summary.unique, inserted: summary.inserted, failed: summary.failed.length },
+      "WorkflowService.runSearch ingested jobs",
+    );
     return this.jobSearchService.searchJobs(plan);
   }
 

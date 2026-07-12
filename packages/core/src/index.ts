@@ -66,6 +66,8 @@ export {
 } from "./domain/usage-metric.js";
 export {
   createStableJobId,
+  createJobDedupeKey,
+  dedupeJobs,
   normalizeText,
   normalizeUrl,
   type StableJobIdInput,

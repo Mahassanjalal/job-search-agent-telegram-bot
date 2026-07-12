@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import type { Job } from "./job.js";
 
 export interface StableJobIdInput {
   readonly source: string;
@@ -32,4 +33,45 @@ export function createStableJobId(input: StableJobIdInput): string {
   const key = `${input.source}:${normalizeText(input.title)}:${normalizeText(input.company)}:${date}:${normalizeUrl(input.url)}`;
   const hash = createHash("sha256").update(key).digest("hex").slice(0, 16);
   return `${input.source}_${hash}`;
+}
+
+/**
+ * A source-agnostic dedupe key for a job. Unlike createStableJobId (which is
+ * unique per source), this ignores the source, so the same posting scraped
+ * from LinkedIn and Indeed collapses to a single record.
+ *
+ * Strategy: prefer an exact normalized URL match (the apply URL is shared across
+ * boards); fall back to a title+company+date signature for sources whose URLs
+ * differ but represent the same role.
+ */
+export function createJobDedupeKey(input: StableJobIdInput): string {
+  const date = input.postedAt.split("T")[0];
+  const url = normalizeUrl(input.url);
+  if (url && url !== "not-a-url") {
+    return `url:${url}`;
+  }
+  return `sig:${normalizeText(input.title)}:${normalizeText(input.company)}:${date}`;
+}
+
+/**
+ * Drops duplicate jobs across all sources. Keeps the first occurrence of each
+ * dedupe key; later copies (same job from another provider) are removed. Order
+ * is preserved.
+ */
+export function dedupeJobs(jobs: readonly Job[]): Job[] {
+  const seen = new Set<string>();
+  const result: Job[] = [];
+  for (const job of jobs) {
+    const key = createJobDedupeKey({
+      source: job.source,
+      title: job.title,
+      company: job.company,
+      postedAt: job.postedAt,
+      url: job.url,
+    });
+    if (seen.has(key)) continue;
+    seen.add(key);
+    result.push(job);
+  }
+  return result;
 }
