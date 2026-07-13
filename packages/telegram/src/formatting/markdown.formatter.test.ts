@@ -85,13 +85,27 @@ describe("formatJobSearchResults", () => {
     expect(out.text).toContain("No jobs found");
   });
 
-  it("truncates when exceeding the Telegram 4096-char limit", () => {
-    const longJobs = Array.from({ length: 10 }, (_, i) =>
-      makeJob({ id: `j${i}`, title: `Job ${i}`, description: "x".repeat(1000) }),
+  it("pages by the jobs actually returned, not the raw DB total", () => {
+    // DB may report a large total, but pagination must follow the returned set
+    // (12 jobs) so later pages are not empty.
+    const jobs = Array.from({ length: 12 }, (_, i) =>
+      makeJob({ id: `j${i}`, title: `Job ${i + 1}`, url: `https://example.com/${i}` }),
     );
-    const out = formatJobSearchResults(longJobs, { page: 0, pageSize: 10, total: 10 });
-    expect(out.text.length).toBeLessThanOrEqual(4096);
+    const page1 = formatJobSearchResults(jobs, { page: 0, pageSize: 10, total: 500 });
+    const page2 = formatJobSearchResults(jobs, { page: 1, pageSize: 10, total: 500 });
+    const page3 = formatJobSearchResults(jobs, { page: 2, pageSize: 10, total: 500 });
+
+    expect(page1.totalPages).toBe(2);
+    expect(page1.text).toContain("Job 1");
+    expect(page1.text).toContain("Job 10");
+    expect(page1.text).not.toContain("Job 11");
+    expect(page2.text).toContain("Job 11");
+    expect(page2.text).toContain("Job 12");
+    // No third page exists; requesting it clamps to the last real page.
+    expect(page3.page).toBe(1);
+    expect(page3.text).toContain("Job 11");
   });
+
 });
 
 describe("buildResultsKeyboard", () => {

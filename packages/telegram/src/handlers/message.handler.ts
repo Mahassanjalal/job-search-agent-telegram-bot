@@ -52,7 +52,7 @@ export class MessageHandler {
             query: messageText,
             page: 0,
             pageSize: PAGE_SIZE,
-            total: result.data.total,
+            total: result.data.jobs.length,
             jobs: result.data.jobs,
           };
           await this.deps.workflowService.conversationService.storeSearchState(userId, chatId, state);
@@ -191,13 +191,13 @@ export class MessageHandler {
       return;
     }
 
-    const totalPages = Math.max(1, Math.ceil(state.total / state.pageSize));
+    const totalPages = Math.max(1, Math.ceil(state.jobs.length / state.pageSize));
     const newPage = Math.min(Math.max(current + direction, 0), totalPages - 1);
 
     const formatted = formatJobSearchResults(state.jobs, {
       page: newPage,
       pageSize: state.pageSize,
-      total: state.total,
+      total: state.jobs.length,
       query: state.query,
     });
 

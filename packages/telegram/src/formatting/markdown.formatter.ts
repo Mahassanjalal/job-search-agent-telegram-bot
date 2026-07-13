@@ -54,7 +54,9 @@ export function formatJobSearchResults(
   jobs: readonly JobEntryDto[],
   opts: FormatResultsOptions,
 ): JobSearchFormattedResult {
-  const totalPages = Math.max(1, Math.ceil(opts.total / opts.pageSize));
+  // Pagination is driven by the jobs actually returned for this search, not the
+  // raw DB total (which counts all rows in the table, not this result set).
+  const totalPages = Math.max(1, Math.ceil(jobs.length / opts.pageSize));
   const safePage = Math.min(Math.max(opts.page, 0), totalPages - 1);
   const start = safePage * opts.pageSize;
   const pageJobs = jobs.slice(start, start + opts.pageSize);
@@ -68,9 +70,10 @@ export function formatJobSearchResults(
     };
   }
 
+  const count = jobs.length;
   const header = opts.query
-    ? `*🔍 ${escapeMarkdownV2(opts.query)}* — showing ${start + 1}\\–${start + pageJobs.length} of ${opts.total}\n\n`
-    : `*🔍 Job Search Results* — ${start + 1}\\–${start + pageJobs.length} of ${opts.total}\n\n`;
+    ? `*🔍 ${escapeMarkdownV2(opts.query)}* — showing ${start + 1}\\–${start + pageJobs.length} of ${count}\n\n`
+    : `*🔍 Job Search Results* — ${start + 1}\\–${start + pageJobs.length} of ${count}\n\n`;
 
   let text = header + pageJobs.map((j, i) => formatJobEntry(j, start + i)).join("\n\n");
 
