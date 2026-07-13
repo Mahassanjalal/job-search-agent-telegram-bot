@@ -38,22 +38,19 @@ export class CommandHandler {
 
   async handleHelp(ctx: Context): Promise<void> {
     const text = [
-      "*🤖 Job Search Bot \\- Commands*",
+      "*🤖 Job Search Bot — Commands*",
       "",
-      "*/start* — Show welcome screen",
-      "*/help* — Show this help",
-      "*/profile* — View your profile",
-      "*/saved* — List saved searches",
-      "*/subscribe* — Get daily/weekly alerts",
+      "*/start* — Welcome screen",
+      "*/help* — This help",
+      "*/profile* — Your profile",
+      "*/saved* — Saved searches",
+      "*/subscribe* — Daily/weekly alerts",
       "*/unsubscribe* — Stop alerts",
-      "*/status* — Bot health & stats",
+      "*/status* — Stats",
       "",
-      "*Natural language examples:*",
+      "*Examples:*",
       '• `Find me React jobs in Dubai`',
       '• `Senior DevOps remote Saudi`',
-      '• `Data science roles paying 200k AED`',
-      "",
-      "_Powered by Google Gemini \\+ SerpAPI_",
     ].join("\n");
 
     await ctx.reply(text, { parse_mode: "MarkdownV2" });

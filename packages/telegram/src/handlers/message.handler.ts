@@ -1,7 +1,14 @@
 import type { Context } from "grammy";
 import type { ILogger } from "@job-search-bot/core";
-import type { WorkflowService } from "@job-search-bot/application";
-import { escapeMarkdownV2, formatJobSearchResults, formatProfileResponse } from "../formatting/markdown.formatter.js";
+import type { WorkflowService, LastSearchState } from "@job-search-bot/application";
+import {
+  escapeMarkdownV2,
+  formatJobSearchResults,
+  formatProfileResponse,
+  buildResultsKeyboard,
+} from "../formatting/markdown.formatter.js";
+
+const PAGE_SIZE = 10;
 
 export interface MessageHandlerDependencies {
   readonly workflowService: WorkflowService;
@@ -28,22 +35,38 @@ export class MessageHandler {
 
       switch (result.type) {
         case "job_search": {
-          const formatted = formatJobSearchResults(result.data);
+          const formatted = formatJobSearchResults(result.data.jobs, {
+            page: 0,
+            pageSize: PAGE_SIZE,
+            total: result.data.total,
+            query: messageText,
+          });
           this.deps.logger.info(
-            { userId, chatId, jobsReturned: result.data.jobs.length, messages: formatted.messages.length },
+            { userId, chatId, jobsReturned: result.data.jobs.length, totalPages: formatted.totalPages },
             "MessageHandler.handleMessage: SENDING job_search response",
           );
-          for (const msg of formatted.messages) {
-            await ctx.reply(msg.text, { parse_mode: msg.parseMode });
-          }
+
+          const state: LastSearchState = {
+            userId,
+            chatId,
+            query: messageText,
+            page: 0,
+            pageSize: PAGE_SIZE,
+            total: result.data.total,
+            jobs: result.data.jobs,
+          };
+          await this.deps.workflowService.conversationService.storeSearchState(userId, chatId, state);
+
+          await ctx.reply(formatted.text, {
+            parse_mode: formatted.parseMode,
+            reply_markup: buildResultsKeyboard(formatted.page, formatted.totalPages),
+          });
           if (result.data.jobs.length > 0) {
             await ctx.reply(
-              "💡 *Tip:* Say `Save this search as <name>` to save for later",
+              "💡 *Tip:* say `Save this search as <name>` to keep it\\.",
               { parse_mode: "MarkdownV2" },
             );
           } else if ((result.data as { _ingestionFailed?: boolean })._ingestionFailed) {
-            // All job sources failed to respond (network/scrape blocked). Be
-            // honest instead of leaving the user with a silent empty list.
             await ctx.reply(
               escapeMarkdownV2(
                 "I couldn't reach any job sources just now (they may be blocked or rate-limited in this environment). Please try again later, or check the bot logs for details.",
@@ -124,16 +147,66 @@ export class MessageHandler {
           userId, chatId, `Find ${saved.query ?? saved.skills.join(" ")} jobs`,
         );
         if (result.type === "job_search") {
-          const formatted = formatJobSearchResults(result.data);
-          for (const m of formatted.messages) {
-            await ctx.reply(m.text, { parse_mode: m.parseMode });
-          }
+          const formatted = formatJobSearchResults(result.data.jobs, {
+            page: 0,
+            pageSize: PAGE_SIZE,
+            total: result.data.total,
+            query: saved.query ?? saved.skills.join(" "),
+          });
+          const state: LastSearchState = {
+            userId,
+            chatId,
+            query: saved.query ?? saved.skills.join(" "),
+            page: 0,
+            pageSize: PAGE_SIZE,
+            total: result.data.total,
+            jobs: result.data.jobs,
+          };
+          await this.deps.workflowService.conversationService.storeSearchState(userId, chatId, state);
+          await ctx.reply(formatted.text, {
+            parse_mode: formatted.parseMode,
+            reply_markup: buildResultsKeyboard(formatted.page, formatted.totalPages),
+          });
         }
+        return;
+      }
+
+      if (data.startsWith("pg:prev:") || data.startsWith("pg:next:")) {
+        await this.handlePagination(ctx, userId, chatId, data);
         return;
       }
     } catch (error) {
       this.deps.logger.error({ error, callbackData: data }, "Callback error");
       await ctx.reply("Something went wrong.");
     }
+  }
+
+  private async handlePagination(ctx: Context, userId: string, chatId: string, data: string): Promise<void> {
+    const current = Number(data.split(":")[2] ?? "0");
+    const direction = data.startsWith("pg:next") ? 1 : -1;
+    const state = await this.deps.workflowService.conversationService.getSearchState(userId, chatId);
+
+    if (!state || state.jobs.length === 0) {
+      await ctx.reply("That search expired. Send your query again to refresh.");
+      return;
+    }
+
+    const totalPages = Math.max(1, Math.ceil(state.total / state.pageSize));
+    const newPage = Math.min(Math.max(current + direction, 0), totalPages - 1);
+
+    const formatted = formatJobSearchResults(state.jobs, {
+      page: newPage,
+      pageSize: state.pageSize,
+      total: state.total,
+      query: state.query,
+    });
+
+    const updated: LastSearchState = { ...state, page: formatted.page };
+    await this.deps.workflowService.conversationService.storeSearchState(userId, chatId, updated);
+
+    await ctx.editMessageText(formatted.text, {
+      parse_mode: formatted.parseMode,
+      reply_markup: buildResultsKeyboard(formatted.page, formatted.totalPages),
+    });
   }
 }

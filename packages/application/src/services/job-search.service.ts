@@ -5,6 +5,9 @@ import { JobSearchTool, UserProfileTool } from "@job-search-bot/tools";
 import { run } from "@openai/agents";
 import type { JobSearchRequestDto, JobSearchResponseDto } from "../dto/job-search.dto.js";
 
+/** Upper bound on how many jobs we rank and show to the user (enables pagination). */
+export const MAX_RANKED_RESULTS = 50;
+
 export interface JobSearchServiceDependencies {
   readonly jobRepository: IJobRepository;
   readonly userRepository: IUserRepository;
@@ -74,6 +77,7 @@ export class JobSearchService {
     });
 
     rankedJobs.sort((a, b) => b.score - a.score);
+    const capped = rankedJobs.slice(0, MAX_RANKED_RESULTS);
 
     this.deps.logger.info(
       {
@@ -88,7 +92,7 @@ export class JobSearchService {
     );
 
     return {
-      jobs: rankedJobs.map((r) => ({
+      jobs: capped.map((r) => ({
         id: r.job.id,
         title: r.job.title,
         company: r.job.company,
@@ -103,7 +107,7 @@ export class JobSearchService {
         applyUrl: r.job.url,
         description: r.job.description,
       })),
-      total: searchResult.total,
+      total: Math.min(searchResult.total, MAX_RANKED_RESULTS),
       source: "job_search_service",
     };
   }
@@ -157,7 +161,7 @@ export class JobSearchService {
       return {
         userId: "",
         query: cleaned || userMessage,
-        maxResults: 10,
+        maxResults: MAX_RANKED_RESULTS,
       };
     }
   }

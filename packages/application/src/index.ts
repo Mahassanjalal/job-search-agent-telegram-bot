@@ -14,7 +14,7 @@ export type { WorkflowServiceDependencies, WorkflowResult } from "./services/wor
 export { JobIngestionService } from "./services/job-ingestion.service.js";
 export type { JobIngestionServiceDependencies } from "./services/job-ingestion.service.js";
 export { ConversationService } from "./services/conversation.service.js";
-export type { ConversationServiceDependencies } from "./services/conversation.service.js";
+export type { ConversationServiceDependencies, LastSearchState } from "./services/conversation.service.js";
 export { SavedSearchService } from "./services/saved-search.service.js";
 export type { SavedSearchServiceDependencies } from "./services/saved-search.service.js";
 export { NotificationService } from "./services/notification.service.js";

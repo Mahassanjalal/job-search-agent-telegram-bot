@@ -148,7 +148,7 @@ All I/O. Barrel in `src/index.ts`.
 - `src/bot.ts` — `createBot()`. Registers commands + `message:text` + `callback_query:data` + `bot.catch`.
 - `src/handlers/command.handler.ts` — `CommandHandler`: `/start` (welcome + inline keyboard), `/help`, `/profile`, `/saved`, `/subscribe` (freq keyboard), `/unsubscribe`, `/status`.
 - `src/handlers/message.handler.ts` — `MessageHandler`: `handleMessage` (text → workflow), `handleCallbackQuery` (button actions: `cmd_*`, `sub:*`, `run_saved:<id>`).
-- `src/formatting/markdown.formatter.ts` — **Manual** Telegram formatting (NOT the FormatterAgent). `escapeMarkdownV2`, `formatJobSearchResults` (4096-char splitting + score bars + pagination), `formatProfileResponse`, `formatStatusResponse`.
+- `src/formatting/markdown.formatter.ts` — **Manual** Telegram formatting (NOT the FormatterAgent). `escapeMarkdownV2`, `formatJobSearchResults(jobs, opts)` (compact single-page render, 10/page, score bar + Apply link, `Page x/y` footer), `buildResultsKeyboard(page, totalPages)` (Prev/Next `InlineKeyboard`), `formatProfileResponse`, `formatStatusResponse`.
 - `src/middleware/error.middleware.ts` — `createErrorHandler` → logs + sends generic error reply.
 
 ---
@@ -323,6 +323,11 @@ These are deviations between the docs/intent and the actual code. They are the h
 
 9. **`exactOptionalPropertyTypes` is false** in `tsconfig.base.json` (overrides the
    `true` intent) — optional props are loosely typed; be careful when tightening.
+
+10. **Test coverage is partial.** Tests exist for `core` (`job-id.test.ts`) and
+    `infrastructure` job sources (`indeed`, `linkedin`, `remoteok` + helpers). No tests for
+    `application`, `agent`, `tools`, `telegram`, `config`.
+tening.
 
 10. **Test coverage is partial.** Tests exist for `core` (`job-id.test.ts`) and
     `infrastructure` job sources (`indeed`, `linkedin`, `remoteok` + helpers). No tests for

@@ -1,4 +1,5 @@
-import type { JobSearchResponseDto, JobEntryDto } from "@job-search-bot/application";
+import { InlineKeyboard } from "grammy";
+import type { JobEntryDto } from "@job-search-bot/application";
 
 const TELEGRAM_MAX_MESSAGE_LENGTH = 4096;
 const MARKDOWN_V2_ESCAPE_PATTERN = /[_*[\]()~`>#+\-=|{}.!]/g;
@@ -12,70 +13,86 @@ export interface FormattedJobMessage {
   readonly parseMode: "MarkdownV2";
 }
 
+export interface FormatResultsOptions {
+  readonly page: number;
+  readonly pageSize: number;
+  readonly total: number;
+  readonly query?: string;
+}
+
+export interface JobSearchFormattedResult {
+  readonly text: string;
+  readonly parseMode: "MarkdownV2";
+  readonly page: number;
+  readonly totalPages: number;
+}
+
 function formatJobEntry(job: JobEntryDto, index: number): string {
   const lines: string[] = [];
 
-  lines.push(`*${index + 1}\\. ${escapeMarkdownV2(job.title)}*`);
-  lines.push(`_${escapeMarkdownV2(job.company)}_`);
-  lines.push(`📍 ${escapeMarkdownV2(job.location)}`);
+  const meta: string[] = [];
+  if (job.location) meta.push(`📍 ${escapeMarkdownV2(job.location)}`);
+  if (job.salary) meta.push(`💰 ${escapeMarkdownV2(job.salary)}`);
+  if (job.employmentType) meta.push(escapeMarkdownV2(job.employmentType));
 
-  if (job.salary) lines.push(`💰 ${escapeMarkdownV2(job.salary)}`);
-  lines.push(`📋 ${escapeMarkdownV2(job.employmentType)}`);
+  const match = job.score !== undefined
+    ? `⭐ ${Math.round(job.score * 100)}% ${"█".repeat(Math.round(job.score * 10))}${"░".repeat(Math.round((1 - job.score) * 10))}`
+    : "";
 
-  if (job.score !== undefined) {
-    const bar = "█".repeat(Math.round(job.score * 10)) + "░".repeat(Math.round((1 - job.score) * 10));
-    lines.push(`⭐ *Match:* ${Math.round(job.score * 100)}% ${bar}`);
-  }
+  const apply = job.applyUrl ?? job.url;
+  const applyPart = apply ? ` · [Apply](${apply})` : "";
 
-  if (job.postedAt) {
-    const days = Math.floor((Date.now() - new Date(job.postedAt).getTime()) / 86400000);
-    lines.push(`📅 ${days === 0 ? "Today" : `${days}d ago`}`);
-  }
-
-  if (job.description) {
-    const snippet = job.description.length > 100 ? job.description.slice(0, 100) + "..." : job.description;
-    lines.push(`📝 ${escapeMarkdownV2(snippet)}`);
-  }
-
-  // Clickable link — Markdown V2 format: [text](url)
-  lines.push(`🔗 [View & Apply](${job.applyUrl ?? job.url})`);
+  lines.push(`${index + 1}\\. *${escapeMarkdownV2(job.title)}* — _${escapeMarkdownV2(job.company)}_`);
+  if (meta.length > 0) lines.push(meta.join(" · "));
+  if (match) lines.push(match + applyPart);
+  else if (applyPart) lines.push(applyPart.trim().replace(/^·\s*/, ""));
 
   return lines.join("\n");
 }
 
-export interface JobSearchFormattedResult {
-  readonly messages: FormattedJobMessage[];
-}
+export function formatJobSearchResults(
+  jobs: readonly JobEntryDto[],
+  opts: FormatResultsOptions,
+): JobSearchFormattedResult {
+  const totalPages = Math.max(1, Math.ceil(opts.total / opts.pageSize));
+  const safePage = Math.min(Math.max(opts.page, 0), totalPages - 1);
+  const start = safePage * opts.pageSize;
+  const pageJobs = jobs.slice(start, start + opts.pageSize);
 
-export function formatJobSearchResults(results: JobSearchResponseDto): JobSearchFormattedResult {
-  if (results.jobs.length === 0) {
+  if (pageJobs.length === 0) {
     return {
-      messages: [{
-        text: escapeMarkdownV2("No jobs found. Try broadening your search."),
-        parseMode: "MarkdownV2",
-      }],
+      text: "*No jobs found\\. Try broadening your search\\.*",
+      parseMode: "MarkdownV2",
+      page: safePage,
+      totalPages,
     };
   }
 
-  const messages: FormattedJobMessage[] = [];
-  const header = `*📋 Job Search Results* \\(${results.total} found\\)\n\n`;
-  let currentText = header;
+  const header = opts.query
+    ? `*🔍 ${escapeMarkdownV2(opts.query)}* — showing ${start + 1}\\–${start + pageJobs.length} of ${opts.total}\n\n`
+    : `*🔍 Job Search Results* — ${start + 1}\\–${start + pageJobs.length} of ${opts.total}\n\n`;
 
-  for (let i = 0; i < results.jobs.length; i++) {
-    const job = results.jobs[i]!;
-    const entry = formatJobEntry(job, i) + "\n";
+  let text = header + pageJobs.map((j, i) => formatJobEntry(j, start + i)).join("\n\n");
 
-    if (currentText.length + entry.length + 50 > TELEGRAM_MAX_MESSAGE_LENGTH) {
-      currentText += `\\-\\-\\- page ${messages.length + 1} \\-\\-\\-`;
-      messages.push({ text: currentText, parseMode: "MarkdownV2" });
-      currentText = entry;
-    } else {
-      currentText += entry;
-    }
+  if (totalPages > 1) {
+    text += `\n\n_Page ${safePage + 1}/${totalPages}_`;
   }
 
-  messages.push({ text: currentText, parseMode: "MarkdownV2" });
-  return { messages };
+  if (text.length > TELEGRAM_MAX_MESSAGE_LENGTH) {
+    text = text.slice(0, TELEGRAM_MAX_MESSAGE_LENGTH - 1);
+  }
+
+  return { text, parseMode: "MarkdownV2", page: safePage, totalPages };
+}
+
+/** Build a Prev/Next keyboard for paginated results. Returns undefined when a single page. */
+export function buildResultsKeyboard(page: number, totalPages: number): InlineKeyboard | undefined {
+  if (totalPages <= 1) return undefined;
+
+  const keyboard = new InlineKeyboard();
+  if (page > 0) keyboard.text("‹ Prev", `pg:prev:${page}`);
+  if (page < totalPages - 1) keyboard.text("Next ›", `pg:next:${page}`);
+  return keyboard;
 }
 
 export function formatProfileResponse(
@@ -96,7 +113,7 @@ export function formatProfileResponse(
   if (profile.preferredSalary) lines.push(`*Salary:* ${escapeMarkdownV2(profile.preferredSalary)}`);
   if (profile.preferredLocation) lines.push(`*Location:* ${escapeMarkdownV2(profile.preferredLocation)}`);
   lines.push(`*Remote:* ${profile.preferredRemote ? "✅ Yes" : "❌ No"}`);
-  lines.push(`*Notifications:* ${profile.notificationEnabled ? "✅ Enabled \\(${escapeMarkdownV2(profile.searchInterval)}\\)" : "❌ Disabled"}`);
+  lines.push(`*Notifications:* ${profile.notificationEnabled ? "✅ " + escapeMarkdownV2(profile.searchInterval) : "❌ Off"}`);
 
   lines.push("", "Use /subscribe or /unsubscribe to manage alerts\\.");
   return { text: lines.join("\n"), parseMode: "MarkdownV2" };

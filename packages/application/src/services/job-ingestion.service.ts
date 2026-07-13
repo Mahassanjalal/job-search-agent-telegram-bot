@@ -53,7 +53,7 @@ export class JobIngestionService {
         : undefined,
       remote: request.remote,
       page: 0,
-      limit: 20,
+      limit: 50,
     });
 
     // 1) FETCH IN PARALLEL — all sources run concurrently instead of sequentially.
