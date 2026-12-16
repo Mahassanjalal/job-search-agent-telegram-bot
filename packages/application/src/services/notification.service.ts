@@ -62,11 +62,18 @@ export class NotificationService {
       due++;
 
       try {
-        if (!profile.skills.length && !profile.preferredLocation) {
+        if (!profile.skills.length && !profile.preferredLocation && !profile.preferredRemote) {
           this.deps.logger.warn(
             { userId: profile.userId },
             "Skipping alert: candidate profile has no search criteria",
           );
+          // Avoid re-scanning an unusable subscription every minute. A later
+          // profile edit can still be picked up on the next scheduled window.
+          const skippedProfile = await this.deps.userRepository.save({
+            ...profile,
+            lastNotificationAt: new Date().toISOString(),
+          });
+          if (!skippedProfile.ok) throw skippedProfile.error;
           continue;
         }
 

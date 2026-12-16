@@ -36,8 +36,9 @@ function makeService(options?: {
   jobs?: typeof matchingJob[];
   enqueue?: (message: unknown) => Promise<unknown>;
   save?: (profile: unknown) => Promise<unknown>;
+  profile?: Partial<ReturnType<typeof profile>>;
 }) {
-  const candidate = profile();
+  const candidate = { ...profile(), ...options?.profile };
   const enqueue = vi.fn(options?.enqueue ?? (async () => ok(true)));
   const save = vi.fn(options?.save ?? (async (value: unknown) => ok(value)));
   const service = new NotificationService({
@@ -112,6 +113,31 @@ describe("NotificationService durable scheduling", () => {
     expect(summary).toEqual({ checked: 1, due: 1, queued: 0, failed: 0 });
     expect(enqueue).not.toHaveBeenCalled();
     expect(save).toHaveBeenCalledOnce();
+  });
+
+  it("does not repeatedly scan a subscribed profile with no usable criteria", async () => {
+    const { service, enqueue, save } = makeService({
+      profile: { skills: [], preferredLocation: undefined },
+    });
+
+    const summary = await service.runDueNotifications();
+
+    expect(summary).toEqual({ checked: 1, due: 1, queued: 0, failed: 0 });
+    expect(enqueue).not.toHaveBeenCalled();
+    expect(save).toHaveBeenCalledWith(expect.objectContaining({
+      lastNotificationAt: expect.any(String),
+    }));
+  });
+
+  it("allows remote-only profiles to search without skills or a location", async () => {
+    const { service, enqueue } = makeService({
+      profile: { skills: [], preferredRemote: true },
+    });
+
+    const summary = await service.runDueNotifications();
+
+    expect(summary.queued).toBe(1);
+    expect(enqueue).toHaveBeenCalledOnce();
   });
 
   it("caps a single candidate scan at ten durable alerts", async () => {
