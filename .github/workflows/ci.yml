@@ -14,7 +14,7 @@ jobs:
       - uses: pnpm/action-setup@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: 20
+          node-version: 22
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - run: pnpm --filter @job-search-bot/infrastructure db:generate
@@ -24,9 +24,6 @@ jobs:
           DATABASE_URL="file:./data/ci.db" pnpm --filter @job-search-bot/infrastructure db:deploy
       - name: Verify existing SQLite database baseline
         run: |
-          # Recreate the pre-migration schema only. Do not use db push here:
-          # the current Prisma schema includes newer tables that did not exist
-          # in a real legacy installation.
           DATABASE_URL="file:./data/legacy.db" pnpm --filter @job-search-bot/infrastructure exec prisma db execute --file=src/prisma/migrations/20261216000000_initial_schema/migration.sql --schema=src/prisma/schema.prisma
           DATABASE_URL="file:./data/legacy.db" pnpm --filter @job-search-bot/infrastructure exec prisma migrate resolve --applied 20261216000000_initial_schema --schema=src/prisma/schema.prisma
           DATABASE_URL="file:./data/legacy.db" pnpm --filter @job-search-bot/infrastructure db:deploy

@@ -28,7 +28,7 @@ The LLM assists with intent parsing. Authorization, persistence, filtering and r
 
 ## Requirements
 
-- Node.js 20+
+- Node.js 22+
 - pnpm 10+
 - Telegram Bot token
 - Gemini API key
@@ -83,7 +83,7 @@ pnpm test
 pnpm build
 ```
 
-GitHub Actions also deploys migrations against a clean temporary SQLite database before running type checks, tests and builds.
+GitHub Actions also deploys migrations against clean and existing SQLite databases, runs type checks, package tests and builds, and builds the production Docker image.
 
 ## Health and metrics
 
