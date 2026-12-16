@@ -1,7 +1,7 @@
-import {ok,fail,DatabaseError,JobSchema} from "@job-search-bot/core";import type {IJobRepository,JobSearchResult,Job,JobSearchCriteria,ILogger,Result} from "@job-search-bot/core";import {getPrismaClient} from "../prisma/prisma.client.js";
-export interface PrismaJobRepositoryDependencies{readonly logger:ILogger;}
+import {ok,fail,DatabaseError,JobSchema} from "@job-search-bot/core";import type {IJobRepository,JobSearchResult,Job,JobSearchCriteria,ILogger,Result} from "@job-search-bot/core";import {getPrismaClient} from "../prisma/prisma.client.js";import type {PrismaClient} from "@prisma/client";
+export interface PrismaJobRepositoryDependencies{readonly logger:ILogger;readonly prisma?:PrismaClient;}
 export class PrismaJobRepository implements IJobRepository{
- private readonly prisma=getPrismaClient();constructor(private readonly deps:PrismaJobRepositoryDependencies){}
+ private readonly prisma:PrismaClient;constructor(private readonly deps:PrismaJobRepositoryDependencies){this.prisma=deps.prisma??getPrismaClient();}
  async findById(id:string):Promise<Result<Job,DatabaseError>>{try{const r=await this.prisma.job.findUnique({where:{id}});return r?ok(this.mapToJob(r as unknown as Record<string,unknown>)):fail(new DatabaseError("NOT_FOUND","Job not found",{id}));}catch(e){this.deps.logger.error({id,error:e instanceof Error?e.message:String(e)},"findById failed");return fail(new DatabaseError("QUERY_ERROR","Failed to find job",{id},true));}}
  async search(c:JobSearchCriteria):Promise<Result<JobSearchResult,DatabaseError>>{try{const clauses:Record<string,unknown>[]=[];const searchOr:Record<string,unknown>[]=[];
  if(c.query?.trim())for(const term of c.query.trim().split(/\s+/).filter(t=>t.length>=2))for(const field of ["title","company","description"])searchOr.push({[field]:{contains:term}});
