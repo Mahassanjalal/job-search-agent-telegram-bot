@@ -1,6 +1,7 @@
 import type { IJobRepository, ILogger, IJobSource, Job } from "@job-search-bot/core";
 import { createJobSearchCriteria, dedupeJobs, resolveLocation } from "@job-search-bot/core";
 import type { JobSearchRequestDto } from "../dto/job-search.dto.js";
+import { runtimeMetrics } from "../observability/metrics.js";
 
 export interface JobIngestionServiceDependencies {
   readonly jobRepository: IJobRepository;
@@ -157,6 +158,7 @@ export class JobIngestionService {
     if (state.openUntil > Date.now()) {
       const remainingMs = state.openUntil - Date.now();
       const error = `Circuit breaker open; retry in ${Math.ceil(remainingMs / 1_000)} seconds`;
+      runtimeMetrics.incrementCounter("job_source_requests_total", { source: source.name, outcome: "circuit_open" });
       this.deps.logger.warn({ source: source.name, remainingMs }, "Job source skipped by circuit breaker");
       return { source: source.name, jobs: [], error, durationMs: 0, attempts: 0 };
     }
@@ -179,6 +181,8 @@ export class JobIngestionService {
           state.consecutiveFailures = 0;
           state.openUntil = 0;
           const durationMs = Date.now() - startedAt;
+          runtimeMetrics.incrementCounter("job_source_requests_total", { source: source.name, outcome: "success" });
+          runtimeMetrics.observeHistogram("job_source_request_duration_ms", durationMs, [100, 250, 500, 1_000, 2_500, 5_000, 10_000, 30_000, 60_000], { source: source.name });
           this.deps.logger.info(
             { source: source.name, outcome: "success", durationMs, attempts, jobs: result.value.jobs.length },
             "job_source_health",
@@ -207,6 +211,8 @@ export class JobIngestionService {
       );
     }
     const durationMs = Date.now() - startedAt;
+    runtimeMetrics.incrementCounter("job_source_requests_total", { source: source.name, outcome: "failure" });
+    runtimeMetrics.observeHistogram("job_source_request_duration_ms", durationMs, [100, 250, 500, 1_000, 2_500, 5_000, 10_000, 30_000, 60_000], { source: source.name });
     this.deps.logger.warn(
       { source: source.name, outcome: "failure", durationMs, attempts, consecutiveFailures: state.consecutiveFailures },
       "job_source_health",

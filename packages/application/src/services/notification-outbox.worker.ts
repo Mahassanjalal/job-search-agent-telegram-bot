@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import type { ClaimedNotification, ILogger, INotificationOutboxRepository } from "@job-search-bot/core";
+import { runtimeMetrics } from "../observability/metrics.js";
 
 export interface NotificationWorkerDependencies {
   readonly outboxRepository: INotificationOutboxRepository;
@@ -110,6 +111,7 @@ export class NotificationOutboxWorker {
         // Telegram may already have accepted the message. The expired lease
         // will be retried, so delivery semantics are at-least-once, not exactly-once.
         summary.failed++;
+        runtimeMetrics.incrementCounter("notification_delivery_total", { outcome: "ack_failed" });
         this.deps.logger.error(
           { outboxId: notification.id, userId: notification.userId },
           "Message delivered but outbox acknowledgement failed",
@@ -117,6 +119,7 @@ export class NotificationOutboxWorker {
         return;
       }
       summary.sent++;
+      runtimeMetrics.incrementCounter("notification_delivery_total", { outcome: "sent" });
     } catch (error) {
       const details = getTelegramErrorDetails(error);
       const permanentClientError =
@@ -141,14 +144,20 @@ export class NotificationOutboxWorker {
       );
       if (!result.ok) {
         summary.failed++;
+        runtimeMetrics.incrementCounter("notification_delivery_total", { outcome: "persistence_failed" });
         this.deps.logger.error(
           { outboxId: notification.id, userId: notification.userId },
           "Notification failure could not be persisted",
         );
         return;
       }
-      if (result.value === "dead") summary.deadLettered++;
-      else summary.retried++;
+      if (result.value === "dead") {
+        summary.deadLettered++;
+        runtimeMetrics.incrementCounter("notification_delivery_total", { outcome: "dead_lettered" });
+      } else {
+        summary.retried++;
+        runtimeMetrics.incrementCounter("notification_delivery_total", { outcome: "retried" });
+      }
       this.deps.logger.warn(
         {
           outboxId: notification.id,
