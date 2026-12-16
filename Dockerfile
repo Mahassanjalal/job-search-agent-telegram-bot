@@ -38,7 +38,7 @@ ENV PLAYWRIGHT_HEADLESS=true
 # Apply only reviewed, checked-in migrations. Never mutate production schemas with db push.
 # For an existing SQLite deployment, baseline the initial migration once before upgrading:
 # see docs/DATA_MIGRATIONS.md.
-RUN printf '#!/bin/sh\nset -eu\nmkdir -p /app/packages/infrastructure/src/prisma/data /data\npnpm --filter @job-search-bot/infrastructure db:deploy\nexec pnpm --filter @job-search-bot/telegram start\n' > /app/start.sh \
+RUN printf '#!/bin/sh\nset -eu\nmkdir -p /app/packages/infrastructure/src/prisma/data /data\npnpm --filter @job-search-bot/infrastructure db:deploy\nexec pnpm --filter @job-search-bot/telegram start:all\n' > /app/start.sh \
  && chmod +x /app/start.sh
 
 CMD ["/app/start.sh"]

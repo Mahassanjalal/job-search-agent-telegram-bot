@@ -44,7 +44,7 @@ The LLM assists with intent parsing. Authorization, persistence, filtering and r
 5. Apply checked-in migrations: `pnpm --filter @job-search-bot/infrastructure db:deploy`.
 6. Install Chromium: `pnpm --filter @job-search-bot/infrastructure exec playwright install chromium`.
 7. Start the bot/scheduler: `pnpm --filter @job-search-bot/telegram start`.
-8. In a second process/container sharing the same SQLite database volume, start the delivery worker: `pnpm --filter @job-search-bot/telegram start:worker`.
+8. In a second process on the same host and using the same SQLite database, start the delivery worker: `pnpm --filter @job-search-bot/telegram start:worker`. For a single-container deployment, use `pnpm --filter @job-search-bot/telegram start:all` to supervise both processes.
 
 For an existing database created with the previous `prisma db push` workflow, follow [the one-time baseline procedure](docs/DATA_MIGRATIONS.md) before running migrations. Do not run the initial migration SQL against an already populated database.
 
@@ -85,7 +85,7 @@ GitHub Actions also deploys migrations against a clean temporary SQLite database
 
 ## Operational limitations
 
-- The bot process scans due subscriptions and enqueues alerts. A separate `start:worker` process claims and delivers them from the durable SQLite outbox. Run one scheduler instance.
+- The bot process scans due subscriptions and enqueues alerts. A separate `start:worker` process claims and delivers them from the durable SQLite outbox. Run one scheduler instance. The Docker image's default startup runs both under a small supervisor; if either exits, the container exits so the platform can restart the service.
 - The worker uses 60-second leases, sequential batches of ten, up to eight attempts and exponential backoff capped at one hour. Exhausted messages enter the `dead` state; automated replay/admin tooling is not implemented yet.
 - Delivery is at-least-once. A crash after Telegram accepts a message but before the database acknowledgement can result in a duplicate after lease expiry; Telegram's send API does not provide an idempotency key.
 - Bot and worker must share the same persistent SQLite file on the same host/volume. Do not mount the SQLite file across multiple hosts or assume this enables horizontally scaled scheduling. PostgreSQL is required for a multi-host deployment.

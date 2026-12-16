@@ -5,7 +5,7 @@
 - The Telegram bot uses long polling.
 - SQLite is supported for a single running instance with persistent storage.
 - The bot process scans daily/weekly subscriptions once per minute and writes one idempotent outbox row per user/job alert.
-- Run the delivery worker separately with `pnpm --filter @job-search-bot/telegram start:worker`; it polls every five seconds and uses database-backed leases, bounded retries and dead-letter state.
+- Run the delivery worker separately with `pnpm --filter @job-search-bot/telegram start:worker`; it polls every five seconds and uses database-backed leases, bounded retries and dead-letter state. The Docker image uses `start:all` to supervise the bot and worker in one container, sharing the same local database volume. If either process exits, the supervisor terminates its peer and exits so the platform can restart the service.
 - The bot scheduler and worker must use the same persistent SQLite file on the same host/volume. Run one scheduler instance. Do not share a SQLite file across hosts or treat this as multi-region/multi-host scaling.
 
 ## Startup checks
@@ -17,6 +17,7 @@
 5. Verify Chromium exists when browser-backed sources are enabled.
 6. Confirm the bot and worker can call Telegram and the configured model provider.
 7. Confirm the worker process is running and using the same `DATABASE_URL` as the bot.
+8. For Railway/Docker deployments, keep bot and worker in the same service/container when using SQLite; do not create a second service with a separate volume and expect it to see the same outbox.
 
 ## Database changes
 
