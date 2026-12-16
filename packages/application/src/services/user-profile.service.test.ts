@@ -10,8 +10,12 @@ const existing = () => createUserProfile({
   experience: "5 years",
   preferredSalary: { min: 5_000, max: 8_000, currency: "SAR" },
   preferredLocation: { city: "Riyadh", country: "SA", remote: false },
+  preferredEmploymentType: "full-time",
   preferredRemote: true,
+  maxSearchDistance: 50,
   visaSponsorship: true,
+  language: "en",
+  companyPriorities: [],
   notificationEnabled: true,
   searchInterval: "daily",
 });
