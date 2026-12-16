@@ -86,7 +86,7 @@ GitHub Actions also deploys migrations against a clean temporary SQLite database
 ## Operational limitations
 
 - The bot process scans due subscriptions and enqueues alerts. A separate `start:worker` process claims and delivers them from the durable SQLite outbox. Run one scheduler instance. The Docker image's default startup runs both under a small supervisor; if either exits, the container exits so the platform can restart the service.
-- The worker uses 60-second leases, sequential batches of ten, up to eight attempts and exponential backoff capped at one hour. Exhausted messages enter the `dead` state; automated replay/admin tooling is not implemented yet.
+- The worker uses 60-second leases, sequential batches of ten, up to eight attempts and exponential backoff capped at one hour. Telegram `retry_after` is respected and permanent 4xx failures are dead-lettered immediately. Operators can inspect/requeue dead letters with `pnpm --filter @job-search-bot/telegram notifications:admin -- list-dead` and `... -- requeue-dead <outbox-id>`; see [OPERATIONS.md](docs/OPERATIONS.md).
 - Delivery is at-least-once. A crash after Telegram accepts a message but before the database acknowledgement can result in a duplicate after lease expiry; Telegram's send API does not provide an idempotency key.
 - Bot and worker must share the same persistent SQLite file on the same host/volume. Do not mount the SQLite file across multiple hosts or assume this enables horizontally scaled scheduling. PostgreSQL is required for a multi-host deployment.
 - Public job-board HTML and anti-bot controls can break browser-backed sources. Prefer official APIs/feeds where available and respect each provider's terms.

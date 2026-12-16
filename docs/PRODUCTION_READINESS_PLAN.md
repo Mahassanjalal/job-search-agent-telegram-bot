@@ -62,10 +62,10 @@ The current deployment documentation contains conflicting instructions about dat
 - Add deterministic fixtures and regression tests for remote, location, salary, seniority, language, sponsorship and missing-data edge cases.
 
 ### Phase 5 — Notifications and distributed execution
-- Move recurring notification scheduling out of the Telegram process.
-- Use a durable queue/outbox with idempotency keys, bounded retries, exponential backoff, dead-letter handling and replay tooling.
+- Keep subscription scanning in one bot process for the current SQLite single-host topology; move scanning to a separately managed scheduler when migrating to PostgreSQL/multi-host deployment.
+- Use the durable SQLite outbox with idempotency keys, leased claims, bounded retries, exponential backoff, dead-letter handling and operator replay tooling.
 - Atomically claim due notifications and record delivery attempts; do not use a cache read followed by a separate write as a uniqueness guarantee.
-- Respect Telegram rate limits, chunk long messages, handle blocked users, and isolate one recipient's failure from the rest.
+- Respect Telegram rate limits and `retry_after`, dead-letter permanent recipient errors, and isolate one recipient's failure from the rest.
 - Add multi-worker tests and a single-instance deployment mode for local development.
 
 ### Phase 6 — Security and privacy
@@ -96,7 +96,7 @@ The current deployment documentation contains conflicting instructions about dat
 - A source outage does not prevent healthy sources from returning results and is visible in logs/metrics.
 - Ranking is deterministic, explainable and tested; unknown sponsorship is not treated as confirmed.
 - Repeated scheduling uses a durable per-user/job idempotency key to avoid inserting duplicate outbox records.
-- Notification delivery runs in a separate process and recovers expired leases; delivery is at-least-once because Telegram does not provide a send idempotency key.
+- Notification delivery runs in a separate process and recovers expired leases; delivery is at-least-once because Telegram does not provide a send idempotency key. Docker supervises bot and worker in one container for SQLite deployments.
 - SQLite bot/worker deployment is restricted to one host with a shared persistent volume; multi-host workers require PostgreSQL.
 - User data is scoped, redacted in logs, exportable and deletable.
 - README and deployment docs describe the same supported deployment topology.
@@ -134,16 +134,19 @@ The current deployment documentation contains conflicting instructions about dat
 - [x] Add sequential delivery, bounded batches, exponential retry backoff (up to one hour), eight-attempt limit and a `dead` state.
 - [x] Add application tests for idempotent scheduling, enqueue failures, empty results, scan limits, delivery success, retries, dead-lettering and claim failures.
 - [x] Add SQLite repository integration tests for idempotency, claims, lease recovery, retry availability and dead-letter behavior.
+- [x] Add an operator CLI to inspect dead-letter metadata without exposing stored message bodies and explicitly requeue a selected row.
+- [x] Respect Telegram `retry_after` values and dead-letter permanent 4xx recipient errors without exhausting the full retry budget.
+- [x] Add a process supervisor so the Docker image starts both bot and worker against the same SQLite file and restarts the container if either exits.
+- [x] Avoid repeated scans of profiles without usable search criteria; preserve remote-only profile searches.
 - [x] Update deployment, operations and engineering docs with separate bot/worker processes and SQLite same-host constraints.
 
-### Verification currently running
-- [ ] Fix the legacy migration CI fixture to represent the actual pre-outbox schema (not `db push` against the latest schema).
-- [ ] Run Prisma generation, all type checks, package tests and builds on the latest branch head.
-- [ ] Verify both clean-database and legacy-baseline migration paths with the new outbox migration.
+### Verification
+- [x] GitHub Actions passed Prisma generation, clean SQLite migration deployment, existing SQLite baseline migration, workspace typecheck, all package tests and monorepo build at commit `4354cf32870010a893741195ae392ab4a25429f0`.
+- [ ] Re-run the full pipeline after adding dead-letter operator tooling.
 
 ### Remaining production work
-- [ ] Move recurring notifications out of the Telegram process into a dedicated worker.
-- [ ] Add a durable notification outbox/queue, atomic claims, idempotency, retry/backoff, dead-letter handling and recovery tooling. The current Redis deduplication remains best-effort and cannot guarantee exactly-once delivery across a crash after Telegram accepts a message.
+- [ ] Move due-subscription scanning and job ingestion out of the Telegram process when moving to PostgreSQL and multi-host deployment.
+- [ ] Add operational reconciliation for notifications that Telegram may have accepted before a process crash; exactly-once delivery is not possible with the current Telegram send API.
 - [ ] Add source timeouts, bounded concurrency, retry/jitter, circuit breakers and source health metrics.
 - [ ] Complete profile boundary validation, explicit clearing semantics and comprehensive partial-update tests.
 - [ ] Expand matching regression tests and separate hard filters from soft ranking for all candidate preferences.
