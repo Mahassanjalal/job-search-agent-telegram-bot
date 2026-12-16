@@ -15,7 +15,8 @@ export { ConversationSessionSchema, type ConversationSession, createConversation
 export { UsageMetricSchema, type UsageMetric, createUsageMetric } from "./domain/usage-metric.js";
 export { createStableJobId, createJobDedupeKey, dedupeJobs, normalizeText, normalizeUrl, type StableJobIdInput } from "./domain/job-id.js";
 export type { IJobRepository, JobSearchResult } from "./ports/job-repository.js";
-export type { IUserRepository } from "./ports/user-repository.js";
+export type { IUserRepository, UserDataExport } from "./ports/user-repository.js";
+export type { IDataRetentionRepository, DataRetentionCutoffs, DataRetentionSummary } from "./ports/data-retention-repository.js";
 export type { ICacheRepository } from "./ports/cache-repository.js";
 export type { ILogger } from "./ports/logger.js";
 export type { IHttpClient, HttpRequestOptions } from "./ports/http-client.js";

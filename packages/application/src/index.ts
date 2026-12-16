@@ -21,3 +21,7 @@ export { NotificationService } from "./services/notification.service.js";
 export type { NotificationServiceDependencies } from "./services/notification.service.js";
 export { NotificationOutboxWorker } from "./services/notification-outbox.worker.js";
 export type { NotificationWorkerDependencies, NotificationWorkerSummary } from "./services/notification-outbox.worker.js";
+
+export { UserDataService } from "./services/user-data.service.js";
+export { DataRetentionService } from "./services/data-retention.service.js";
+export type { DataRetentionPolicy } from "./services/data-retention.service.js";
