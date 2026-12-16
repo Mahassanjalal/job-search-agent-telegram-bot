@@ -30,6 +30,10 @@
 
 ## Monitoring
 
+The bot exposes `GET /health/live` (process liveness), `GET /health/ready` (database readiness) and `GET /metrics` (Prometheus exposition) on `HEALTH_PORT` (default 8080). The notification worker exposes the same routes on `WORKER_HEALTH_PORT` (default 8081). Restrict these ports to the internal network; do not publish them directly to the public internet. Docker's health check probes the bot readiness route.
+
+Current metrics include per-source request outcomes and duration histograms, plus notification delivery outcomes. Metrics are process-local and reset on restart; use a Prometheus-compatible scraper for collection and alerting.
+
 Track:
 - Source success/failure counts, latency and last successful fetch.
 - Fetched, deduplicated, inserted and stale job counts.
@@ -57,4 +61,4 @@ Alert when every configured source fails, scheduled notifications fall behind, o
 - Inspect dead-letter metadata with `pnpm --filter @job-search-bot/telegram notifications:admin -- list-dead [limit]`. Requeue one record with `pnpm --filter @job-search-bot/telegram notifications:admin -- requeue-dead <outbox-id>`. The list intentionally omits message bodies. Requeue only after correcting the underlying recipient/provider issue; the normal worker handles delivery.
 - SQLite requires the bot and worker to share one local persistent volume; use PostgreSQL before deploying across hosts.
 - Ranking weights require evaluation against labeled outcomes.
-- Data export/deletion and formal retention workflows remain part of the hardening roadmap.
+- The bot supports `/exportdata` and confirmed `/deletedata` in private chats. Daily retention defaults are configurable through `RETENTION_*_DAYS`; notification payloads are scrubbed while idempotency tombstones remain. Provider/model retention is governed by their respective terms and is not controlled by this database cleanup.
