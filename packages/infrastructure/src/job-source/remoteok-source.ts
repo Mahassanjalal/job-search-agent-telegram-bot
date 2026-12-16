@@ -1,4 +1,4 @@
-import { ok, fail, HttpError, createJob, createStableJobId } from "@job-search-bot/core";
+import { ok, fail, HttpError, createJob, createStableJobId, extractJobSkills, classifyVisaSponsorship, inferSeniority } from "@job-search-bot/core";
 import type { IJobSource, JobSourceResult, JobSearchCriteria, IHttpClient, ILogger, Result } from "@job-search-bot/core";
 
 export interface RemoteOkSourceDependencies {
@@ -46,10 +46,10 @@ export class RemoteOkSource implements IJobSource {
     const company = item.company.trim();
     const description = (item.description ?? "").trim();
     const url = item.apply_url || item.url || `https://remoteok.com/remote-jobs/${item.id}`;
-    const postedAt = item.date ? new Date(Number(item.date) * 1000).toISOString() : new Date().toISOString();
+    const postedAt = item.date && Number(item.date) > 0 ? new Date(Number(item.date) * 1000).toISOString() : new Date(0).toISOString();
 
     const locationCity = item.location ? item.location.trim() : "Remote";
-    const country = this.inferCountry(item.location) ?? criteria.location?.country ?? "US";
+    const country = this.inferCountry(item.location) ?? criteria.location?.country ?? "ZZ";
 
     return createJob({
       id: createStableJobId({ source: this.name, title, company, postedAt, url }),
@@ -60,12 +60,13 @@ export class RemoteOkSource implements IJobSource {
       location: { city: locationCity, country, remote: true },
       salary: this.parseSalary(item.salary),
       employmentType: this.inferEmploymentType(item.tags),
-      skills: this.extractSkills(item.tags, criteria.skills),
-      experience: undefined,
+      skills: extractJobSkills(description, item.tags ?? []),
+      experience: inferSeniority(title, description),
       postedAt,
       source: this.name,
       companyPriority: 0,
       visaSponsorship: false,
+      visaSponsorshipStatus: classifyVisaSponsorship(description),
       language: "en",
       remote: true,
     });
@@ -103,15 +104,6 @@ export class RemoteOkSource implements IJobSource {
     return "full-time";
   }
 
-  private extractSkills(tags?: string[], criteriaSkills: string[] = []): string[] {
-    const normalizedTags = (tags ?? []).map((t) => t.trim().toLowerCase()).filter(Boolean);
-    if (criteriaSkills.length > 0) {
-      const criteriaSet = new Set(criteriaSkills.map((s) => s.toLowerCase()));
-      const matched = normalizedTags.filter((t) => criteriaSet.has(t));
-      return matched.length > 0 ? matched : criteriaSkills;
-    }
-    return normalizedTags;
-  }
 
   private inferCountry(location?: string): string | undefined {
     if (!location) return undefined;

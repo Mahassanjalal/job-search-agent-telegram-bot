@@ -1,7 +1,7 @@
 import * as cheerio from "cheerio";
 import type { Cheerio } from "cheerio";
 import type { AnyNode } from "domhandler";
-import { ok, fail, HttpError, createJob, createStableJobId } from "@job-search-bot/core";
+import { ok, fail, HttpError, createJob, createStableJobId, extractJobSkills, classifyVisaSponsorship, inferSeniority } from "@job-search-bot/core";
 import type { IJobSource, JobSourceResult, JobSearchCriteria, IBrowserClient, ILogger, Result } from "@job-search-bot/core";
 
 export interface IndeedSourceDependencies {
@@ -88,7 +88,7 @@ export class IndeedSource implements IJobSource {
       const salaryText = this.findText($el, [".salary-snippet-container", ".estimated-salary", ".salary-snippet", ".metadata .salaryOnly"]);
       const salary = this.parseSalary(salaryText);
 
-      const remote = criteria.remote === true || /remote|work from home/i.test(`${locationText} ${summary} ${title}`);
+      const remote = /remote|work from home/i.test(`${locationText} ${summary} ${title}`);
       const employmentType = this.inferEmploymentType($el, summary);
 
       if (!title || !company || !url) return;
@@ -104,12 +104,13 @@ export class IndeedSource implements IJobSource {
           location: this.parseLocation(locationText, criteria.location?.country, remote),
           salary,
           employmentType,
-          skills: criteria.skills.length > 0 ? criteria.skills : [],
-          experience: undefined,
+          skills: extractJobSkills(summary),
+          experience: inferSeniority(title, summary),
           postedAt,
           source: this.name,
           companyPriority: 0,
           visaSponsorship: false,
+          visaSponsorshipStatus: classifyVisaSponsorship(summary),
           language: criteria.language ?? "en",
           remote,
         });
@@ -162,7 +163,7 @@ export class IndeedSource implements IJobSource {
       return date.toISOString();
     }
 
-    return now.toISOString();
+    return new Date(0).toISOString();
   }
 
   private parseSalary(text: string) {
@@ -205,7 +206,7 @@ export class IndeedSource implements IJobSource {
     const parts = text.split(",").map((p) => p.trim());
     const city = parts[0] || "Unknown";
     const inferredCountry = parts[0] ? this.inferCountry(parts[0]) : undefined;
-    const country = parts[1] ?? inferredCountry ?? fallbackCountry ?? "US";
+    const country = this.inferCountry(text) ?? inferredCountry ?? fallbackCountry ?? "ZZ";
     return { city, country: country.toUpperCase(), remote };
   }
 
@@ -217,8 +218,7 @@ export class IndeedSource implements IJobSource {
       "canada": "CA", "toronto": "CA", "vancouver": "CA",
       "germany": "DE", "berlin": "DE", "france": "FR", "paris": "FR",
       "australia": "AU", "india": "IN", "singapore": "SG", "japan": "JP",
-      "dubai": "AE", "uae": "AE", "riyadh": "SA", "saudi": "SA", "qatar": "QA",
-      "remote": "US",
+      "dubai": "AE", "uae": "AE", "united arab emirates": "AE", "riyadh": "SA", "saudi arabia": "SA", "saudi": "SA", "qatar": "QA",
     };
     const lower = text.toLowerCase();
     for (const [keyword, code] of Object.entries(map)) {

@@ -1,4 +1,4 @@
-import { ok, fail, HttpError, createJob, createStableJobId } from "@job-search-bot/core";
+import { ok, fail, HttpError, createJob, createStableJobId, extractJobSkills, classifyVisaSponsorship, inferSeniority } from "@job-search-bot/core";
 import type { IJobSource, JobSourceResult, JobSearchCriteria, IHttpClient, ILogger, Result } from "@job-search-bot/core";
 
 export interface SerpApiJobSourceDependencies {
@@ -84,7 +84,7 @@ export class SerpApiJobSource implements IJobSource {
       id: createStableJobId({ source: this.name, title: item.title, company: item.company_name, postedAt, url: applyUrl }),
       title: item.title,
       company: item.company_name,
-      description: item.description ?? "",
+      description: item.description?.trim() || `${item.title} at ${item.company_name}`,
       url: applyUrl,
       location: {
         city: locationCity,
@@ -94,49 +94,53 @@ export class SerpApiJobSource implements IJobSource {
       salary: item.detected_extensions?.salary
         ? this.parseSalary(item.detected_extensions.salary)
         : undefined,
-      employmentType: (item.detected_extensions?.schedule_type?.toLowerCase() ?? "full-time") as
-        | "full-time"
-        | "part-time"
-        | "contract"
-        | "temporary"
-        | "internship"
-        | "freelance",
-      skills: criteria.skills.length > 0 ? criteria.skills : [],
-      experience: item.detected_extensions?.experience ?? undefined,
+      employmentType: this.parseEmploymentType(item.detected_extensions?.schedule_type),
+      skills: extractJobSkills(item.description ?? ""),
+      experience: item.detected_extensions?.experience ?? inferSeniority(item.title, item.description ?? ""),
       postedAt,
       source: this.name,
       companyPriority: 0,
       visaSponsorship: false,
+      visaSponsorshipStatus: classifyVisaSponsorship(item.description ?? ""),
       language: criteria.language ?? "en",
       remote: item.detected_extensions?.work_from_home === true,
     });
   }
 
+  private parseEmploymentType(value?: string): "full-time" | "part-time" | "contract" | "temporary" | "internship" | "freelance" {
+    const text = (value ?? "").toLowerCase().replace(/[_-]/g, " ");
+    if (text.includes("part")) return "part-time";
+    if (text.includes("contract")) return "contract";
+    if (text.includes("temporary") || text.includes("temp")) return "temporary";
+    if (text.includes("intern")) return "internship";
+    if (text.includes("freelance")) return "freelance";
+    return "full-time";
+  }
+
   private parseSalary(salaryStr: string): { min: number; max: number; currency: string } | undefined {
-    const cleaned = salaryStr.replace(/[,]/g, "");
-    const parts = cleaned.split(" - ");
-    if (parts.length < 2) {
-      const single = parseInt(parts[0]?.replace(/[^0-9]/g, "") ?? "", 10);
-      if (isNaN(single)) return undefined;
-      return { min: single, max: single, currency: "USD" };
-    }
-    const min = parseInt(parts[0]?.replace(/[^0-9]/g, "") ?? "", 10);
-    const max = parseInt(parts[1]?.replace(/[^0-9]/g, "") ?? "", 10);
-    if (isNaN(min) || isNaN(max)) return undefined;
-    const currency = salaryStr.startsWith("AED")
-      ? "AED"
-      : salaryStr.startsWith("SAR")
-        ? "SAR"
-        : salaryStr.startsWith("QAR")
-          ? "QAR"
-          : "USD";
-    return { min, max, currency };
+    const matches = [...salaryStr.matchAll(/(\d[\d,]*(?:\.\d+)?)\s*([kKmM])?/g)];
+    if (!matches.length) return undefined;
+    const amount = (match: RegExpMatchArray): number => {
+      const base = Number(match[1]?.replace(/,/g, ""));
+      const multiplier = match[2]?.toLowerCase();
+      return multiplier === "k" ? base * 1000 : multiplier === "m" ? base * 1_000_000 : base;
+    };
+    const min = amount(matches[0]!);
+    const max = matches[1] ? amount(matches[1]) : min;
+    if (!Number.isFinite(min) || !Number.isFinite(max) || min <= 0) return undefined;
+    const text = salaryStr.toUpperCase();
+    const currency = text.includes("SAR") ? "SAR" : text.includes("AED") ? "AED" : text.includes("QAR") ? "QAR" :
+      text.includes("KWD") ? "KWD" : text.includes("BHD") ? "BHD" : text.includes("OMR") ? "OMR" :
+      text.includes("EUR") || text.includes("€") ? "EUR" : text.includes("GBP") || text.includes("£") ? "GBP" :
+      text.includes("CAD") ? "CAD" : text.includes("AUD") ? "AUD" : text.includes("INR") || text.includes("₹") ? "INR" :
+      text.includes("PKR") ? "PKR" : text.includes("USD") || text.includes("$") ? "USD" : "XXX";
+    return { min, max: Math.max(min, max), currency };
   }
 
   private parsePostedAt(postedStr: string): string {
     const now = Date.now();
     const match = postedStr.match(/(\d+)\s*(hour|day|week|month|minute)s?\s+ago/i);
-    if (!match) return new Date().toISOString();
+    if (!match) return new Date(0).toISOString();
 
     const num = parseInt(match[1]!, 10);
     const unit = match[2]!.toLowerCase();
@@ -180,7 +184,7 @@ export class SerpApiJobSource implements IJobSource {
       manama: "BH",
     };
 
-    if (!locationStr) return fallbackCountry ?? "AE";
+    if (!locationStr) return fallbackCountry ?? "ZZ";
     const lower = locationStr.toLowerCase();
 
     for (const [key, code] of Object.entries(gccCountries)) {

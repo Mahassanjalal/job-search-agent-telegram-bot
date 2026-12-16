@@ -9,3 +9,9 @@ dist
 coverage
 .turbo
 .cache
+
+*.db
+*.sqlite
+*.sqlite3
+.env*
+!.env.example

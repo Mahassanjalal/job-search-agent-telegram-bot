@@ -41,7 +41,6 @@ const COUNTRY_KEYWORDS: ReadonlyArray<{ keywords: string[]; country: string; cit
   { keywords: ["Pakistan", "Karachi", "Lahore", "Islamabad"], country: "PK" },
   { keywords: ["Singapore"], country: "SG" },
   { keywords: ["Australia", "Sydney", "Melbourne"], country: "AU" },
-  { keywords: ["Remote"], country: "US" },
 ];
 
 export function resolveLocation(text: string | undefined): { city: string; country: string } | undefined {

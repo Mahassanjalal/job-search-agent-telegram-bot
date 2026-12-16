@@ -1,168 +1,25 @@
-import { ok, fail, DatabaseError, JobSchema } from "@job-search-bot/core";
-import type { IJobRepository, JobSearchResult, Job, JobSearchCriteria, ILogger, Result } from "@job-search-bot/core";
-import { getPrismaClient } from "../prisma/prisma.client.js";
-
-export interface PrismaJobRepositoryDependencies {
-  readonly logger: ILogger;
-}
-
-export class PrismaJobRepository implements IJobRepository {
-  private readonly prisma = getPrismaClient();
-
-  constructor(private readonly deps: PrismaJobRepositoryDependencies) {}
-
-  public async findById(id: string): Promise<Result<Job, DatabaseError>> {
-    try {
-      const record = await this.prisma.job.findUnique({ where: { id } });
-      if (!record) {
-        return fail(new DatabaseError("NOT_FOUND", `Job not found: ${id}`, { id }));
-      }
-      return ok(this.mapToJob(record));
-    } catch (error) {
-      this.deps.logger.error({ id, error: error instanceof Error ? error.message : String(error) }, "PrismaJobRepository.findById failed");
-      return fail(new DatabaseError("QUERY_ERROR", "Failed to find job", { id }, true));
-    }
-  }
-
-  public async search(criteria: JobSearchCriteria): Promise<Result<JobSearchResult, DatabaseError>> {
-    try {
-      const where: Record<string, unknown> = {};
-
-      if (criteria.skills.length > 0) {
-        where.skills = { contains: criteria.skills[0] };
-      }
-      if (criteria.remote !== undefined) where.remote = criteria.remote;
-      if (criteria.employmentType) where.employmentType = criteria.employmentType;
-      if (criteria.visaSponsorship !== undefined) where.visaSponsorship = criteria.visaSponsorship;
-      if (criteria.language) where.language = criteria.language;
-
-      const total = await this.prisma.job.count({ where: where as never });
-      const records = await this.prisma.job.findMany({
-        where: where as never,
-        orderBy: { postedAt: "desc" },
-        skip: criteria.page * criteria.limit,
-        take: criteria.limit,
-      });
-
-      return ok({
-        jobs: records.map((r) => this.mapToJob(r as unknown as Record<string, unknown>)),
-        total,
-        page: criteria.page,
-        totalPages: Math.ceil(total / criteria.limit),
-      });
-    } catch (error) {
-      this.deps.logger.error({ error: error instanceof Error ? error.message : String(error) }, "PrismaJobRepository.search failed");
-      return fail(new DatabaseError("SEARCH_ERROR", "Failed to search jobs", { criteria }, true));
-    }
-  }
-
-  public async save(job: Job): Promise<Result<Job, DatabaseError>> {
-    try {
-      const rec = this.mapToPrisma(job);
-      await this.prisma.$executeRawUnsafe(
-        `INSERT OR REPLACE INTO jobs (id, title, company, description, url, location_city, location_country, salary_min, salary_max, salary_currency, employment_type, skills, experience, posted_at, source, company_priority, visa_sponsorship, language, remote, created_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, datetime('now'))`,
-        rec.id, rec.title, rec.company, rec.description, rec.url,
-        rec.locationCity, rec.locationCountry,
-        rec.salaryMin, rec.salaryMax, rec.salaryCurrency,
-        rec.employmentType, rec.skills, rec.experience,
-        rec.postedAt, rec.source, rec.companyPriority,
-        rec.visaSponsorship ? 1 : 0, rec.language, rec.remote ? 1 : 0,
-      );
-      return ok(job);
-    } catch (error) {
-      this.deps.logger.error({ jobId: job.id, error: error instanceof Error ? error.message : String(error) }, "PrismaJobRepository.save failed");
-      return fail(new DatabaseError("SAVE_ERROR", `Failed to save job: ${job.id}`, { jobId: job.id }, true));
-    }
-  }
-
-  public async saveMany(jobs: readonly Job[]): Promise<Result<readonly Job[], DatabaseError>> {
-    const saved: Job[] = [];
-    try {
-      for (const job of jobs) {
-        const existing = await this.findById(job.id);
-        if (existing.ok) {
-          this.deps.logger.debug({ jobId: job.id }, "PrismaJobRepository.saveMany: skipping duplicate");
-          continue;
-        }
-        const result = await this.save(job);
-        if (result.ok) {
-          saved.push(result.value);
-        } else {
-          this.deps.logger.error({ jobId: job.id, error: result.error.message }, "PrismaJobRepository.saveMany: failed to save job");
-        }
-      }
-      return ok(saved);
-    } catch (error) {
-      this.deps.logger.error({ error: error instanceof Error ? error.message : String(error) }, "PrismaJobRepository.saveMany failed");
-      return fail(new DatabaseError("BATCH_SAVE_ERROR", "Failed to save jobs", { count: jobs.length }, true));
-    }
-  }
-
-  public async delete(id: string): Promise<Result<void, DatabaseError>> {
-    try {
-      await this.prisma.job.delete({ where: { id } });
-      return ok(undefined);
-    } catch (error) {
-      this.deps.logger.error({ id, error: error instanceof Error ? error.message : String(error) }, "PrismaJobRepository.delete failed");
-      return fail(new DatabaseError("DELETE_ERROR", `Failed to delete job: ${id}`, { id }));
-    }
-  }
-
-  private mapToJob(record: Record<string, unknown>): Job {
-    return JobSchema.parse({
-      id: record.id,
-      title: record.title,
-      company: record.company,
-      description: record.description,
-      url: record.url,
-      location: {
-        city: record.locationCity ?? record.location_city,
-        country: record.locationCountry ?? record.location_country,
-        remote: record.remote === true || record.remote === 1,
-      },
-      salary: record.salaryMin || record.salary_min
-        ? {
-            min: (record.salaryMin ?? record.salary_min ?? 0) as number,
-            max: (record.salaryMax ?? record.salary_max ?? 0) as number,
-            currency: (record.salaryCurrency ?? record.salary_currency ?? "USD") as string,
-          }
-        : undefined,
-      employmentType: (record.employmentType ?? record.employment_type) as string,
-      skills: JSON.parse((record.skills ?? "[]") as string) as string[],
-      experience: (record.experience ?? undefined) as string | undefined,
-      postedAt: typeof (record.postedAt ?? record.posted_at) === "string"
-        ? (record.postedAt ?? record.posted_at) as string
-        : new Date((record.postedAt ?? record.posted_at) as Date).toISOString(),
-      source: record.source as string,
-      companyPriority: (record.companyPriority ?? record.company_priority ?? 0) as number,
-      visaSponsorship: record.visaSponsorship === true || record.visaSponsorship === 1 || (record.visa_sponsorship === 1),
-      language: record.language as string,
-      remote: record.remote === true || record.remote === 1,
-    });
-  }
-
-  private mapToPrisma(job: Job): Record<string, unknown> {
-    return {
-      id: job.id,
-      title: job.title,
-      company: job.company,
-      description: job.description,
-      url: job.url,
-      locationCity: job.location.city,
-      locationCountry: job.location.country,
-      salaryMin: job.salary?.min ?? null,
-      salaryMax: job.salary?.max ?? null,
-      salaryCurrency: job.salary?.currency ?? null,
-      employmentType: job.employmentType,
-      skills: JSON.stringify(job.skills),
-      experience: job.experience ?? null,
-      postedAt: new Date(job.postedAt).toISOString(),
-      source: job.source,
-      companyPriority: job.companyPriority,
-      visaSponsorship: job.visaSponsorship,
-      language: job.language,
-      remote: job.remote,
-    };
-  }
+import {ok,fail,DatabaseError,JobSchema} from "@job-search-bot/core";import type {IJobRepository,JobSearchResult,Job,JobSearchCriteria,ILogger,Result} from "@job-search-bot/core";import {getPrismaClient} from "../prisma/prisma.client.js";
+export interface PrismaJobRepositoryDependencies{readonly logger:ILogger;}
+export class PrismaJobRepository implements IJobRepository{
+ private readonly prisma=getPrismaClient();constructor(private readonly deps:PrismaJobRepositoryDependencies){}
+ async findById(id:string):Promise<Result<Job,DatabaseError>>{try{const r=await this.prisma.job.findUnique({where:{id}});return r?ok(this.mapToJob(r as unknown as Record<string,unknown>)):fail(new DatabaseError("NOT_FOUND","Job not found",{id}));}catch(e){this.deps.logger.error({id,error:e instanceof Error?e.message:String(e)},"findById failed");return fail(new DatabaseError("QUERY_ERROR","Failed to find job",{id},true));}}
+ async search(c:JobSearchCriteria):Promise<Result<JobSearchResult,DatabaseError>>{try{const clauses:Record<string,unknown>[]=[];const searchOr:Record<string,unknown>[]=[];
+ if(c.query?.trim())for(const term of c.query.trim().split(/\s+/).filter(t=>t.length>=2))for(const field of ["title","company","description"])searchOr.push({[field]:{contains:term}});
+ if(c.skills.length)for(const skill of c.skills)searchOr.push({skills:{contains:skill.toLowerCase()}});
+ if(searchOr.length)clauses.push({OR:searchOr});
+ if(c.location?.country)clauses.push({locationCountry:c.location.country.toUpperCase()});
+ if(c.location?.city)clauses.push({locationCity:{contains:c.location.city}});
+ if(c.remote!==undefined)clauses.push({remote:c.remote});
+ if(c.employmentType)clauses.push({employmentType:c.employmentType});
+ if(c.visaSponsorship===true)clauses.push({OR:[{visaSponsorshipStatus:"available"},{visaSponsorship:true}]});
+ if(c.salary){clauses.push({salaryCurrency:c.salary.currency});clauses.push({AND:[{OR:[{salaryMin:null},{salaryMin:{lte:c.salary.max}}]},{OR:[{salaryMax:null},{salaryMax:{gte:c.salary.min}}]}]});}
+ if(c.postedWithinDays!==undefined)clauses.push({postedAt:{gte:new Date(Date.now()-c.postedWithinDays*86400000)}});
+ const where=clauses.length?{AND:clauses}:{};const total=await this.prisma.job.count({where:where as never});const rows=await this.prisma.job.findMany({where:where as never,orderBy:{postedAt:"desc"},skip:c.page*c.limit,take:c.limit});
+ return ok({jobs:rows.map(r=>this.mapToJob(r as unknown as Record<string,unknown>)),total,page:c.page,totalPages:Math.ceil(total/c.limit)});
+ }catch(e){this.deps.logger.error({error:e instanceof Error?e.message:String(e)},"PrismaJobRepository.search failed");return fail(new DatabaseError("SEARCH_ERROR","Failed to search jobs",{criteria:c},true));}}
+ async save(job:Job):Promise<Result<Job,DatabaseError>>{const r=await this.saveMany([job]);return r.ok?ok(job):fail(r.error);}
+ async saveMany(jobs:readonly Job[]):Promise<Result<readonly Job[],DatabaseError>>{try{if(!jobs.length)return ok([]);const existingRows=await this.prisma.job.findMany({where:{id:{in:jobs.map(j=>j.id)}},select:{id:true}});const existing=new Set(existingRows.map(r=>r.id));await this.prisma.$transaction(async tx=>{for(const j of jobs){const r=this.mapToPrisma(j);await tx.$executeRawUnsafe(`INSERT INTO jobs(id,title,company,description,url,location_city,location_country,salary_min,salary_max,salary_currency,employment_type,skills,experience,posted_at,source,company_priority,visa_sponsorship,visa_sponsorship_status,language,remote,created_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,datetime('now')) ON CONFLICT(id) DO UPDATE SET title=excluded.title,company=excluded.company,description=excluded.description,url=excluded.url,location_city=excluded.location_city,location_country=excluded.location_country,salary_min=excluded.salary_min,salary_max=excluded.salary_max,salary_currency=excluded.salary_currency,employment_type=excluded.employment_type,skills=excluded.skills,experience=excluded.experience,posted_at=excluded.posted_at,visa_sponsorship=excluded.visa_sponsorship,visa_sponsorship_status=excluded.visa_sponsorship_status,remote=excluded.remote`,r.id,r.title,r.company,r.description,r.url,r.locationCity,r.locationCountry,r.salaryMin,r.salaryMax,r.salaryCurrency,r.employmentType,r.skills,r.experience,r.postedAt,r.source,r.companyPriority,r.visaSponsorship?1:0,r.visaSponsorshipStatus,r.language,r.remote?1:0);}});return ok(jobs.filter(j=>!existing.has(j.id)));}catch(e){this.deps.logger.error({count:jobs.length,error:e instanceof Error?e.message:String(e)},"saveMany failed");return fail(new DatabaseError("BATCH_SAVE_ERROR","Failed to upsert jobs",{count:jobs.length},true));}}
+ async delete(id:string):Promise<Result<void,DatabaseError>>{try{await this.prisma.job.delete({where:{id}});return ok(undefined);}catch{return fail(new DatabaseError("DELETE_ERROR","Failed to delete job",{id}));}}
+ private mapToJob(r:Record<string,unknown>):Job{const v=(a:string,b:string)=>r[a]??r[b];const min=v("salaryMin","salary_min");return JobSchema.parse({id:r.id,title:r.title,company:r.company,description:r.description,url:r.url,location:{city:v("locationCity","location_city"),country:v("locationCountry","location_country")??"ZZ",remote:r.remote===true||r.remote===1},salary:min!==null&&min!==undefined?{min,max:v("salaryMax","salary_max")??min,currency:v("salaryCurrency","salary_currency")??"USD"}:undefined,employmentType:v("employmentType","employment_type")??"full-time",skills:typeof r.skills==="string"?JSON.parse(r.skills):r.skills??[],experience:r.experience??undefined,postedAt:new Date(v("postedAt","posted_at") as string|Date).toISOString(),source:r.source,companyPriority:v("companyPriority","company_priority")??0,visaSponsorship:v("visaSponsorship","visa_sponsorship")===true||v("visaSponsorship","visa_sponsorship")===1,visaSponsorshipStatus:v("visaSponsorshipStatus","visa_sponsorship_status")??"unknown",language:r.language??"en",remote:r.remote===true||r.remote===1});}
+ private mapToPrisma(j:Job):Record<string,unknown>{return{id:j.id,title:j.title,company:j.company,description:j.description,url:j.url,locationCity:j.location.city,locationCountry:j.location.country,salaryMin:j.salary?.min??null,salaryMax:j.salary?.max??null,salaryCurrency:j.salary?.currency??null,employmentType:j.employmentType,skills:JSON.stringify(j.skills),experience:j.experience??null,postedAt:new Date(j.postedAt).toISOString(),source:j.source,companyPriority:j.companyPriority,visaSponsorship:j.visaSponsorship,visaSponsorshipStatus:j.visaSponsorshipStatus,language:j.language,remote:j.remote};}
 }

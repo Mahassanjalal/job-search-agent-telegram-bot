@@ -1,7 +1,7 @@
 import * as cheerio from "cheerio";
 import type { Cheerio } from "cheerio";
 import type { AnyNode } from "domhandler";
-import { ok, fail, HttpError, createJob, createStableJobId } from "@job-search-bot/core";
+import { ok, fail, HttpError, createJob, createStableJobId, extractJobSkills, classifyVisaSponsorship, inferSeniority } from "@job-search-bot/core";
 import type { IJobSource, JobSourceResult, JobSearchCriteria, IBrowserClient, ILogger, Result } from "@job-search-bot/core";
 
 export interface LinkedInSourceDependencies {
@@ -89,7 +89,7 @@ export class LinkedInSource implements IJobSource {
         }
       }
 
-      const remote = criteria.remote === true || /remote|work from home|virtual/i.test(`${locationText} ${title}`);
+      const remote = /remote|work from home|virtual/i.test(`${locationText} ${title}`);
       const employmentType = this.inferEmploymentType(title, description);
 
       try {
@@ -102,12 +102,13 @@ export class LinkedInSource implements IJobSource {
           location: this.parseLocation(locationText, criteria.location?.country, remote),
           salary: undefined,
           employmentType,
-          skills: criteria.skills.length > 0 ? criteria.skills : [],
-          experience: undefined,
+          skills: extractJobSkills(description),
+          experience: inferSeniority(title, description),
           postedAt,
           source: this.name,
           companyPriority: 0,
           visaSponsorship: false,
+          visaSponsorshipStatus: classifyVisaSponsorship(description),
           language: criteria.language ?? "en",
           remote,
         });
@@ -148,7 +149,7 @@ export class LinkedInSource implements IJobSource {
       const parsed = new Date(datetime);
       if (!Number.isNaN(parsed.getTime())) return parsed.toISOString();
     }
-    return new Date().toISOString();
+    return new Date(0).toISOString();
   }
 
   private inferEmploymentType(title: string, description: string): "full-time" | "part-time" | "contract" | "freelance" | "internship" | "temporary" {
@@ -165,7 +166,7 @@ export class LinkedInSource implements IJobSource {
     const parts = text.split(",").map((p) => p.trim());
     const city = parts[0] || "Unknown";
     const inferredCountry = parts[0] ? this.inferCountry(parts[0]) : undefined;
-    const country = parts[1] ?? inferredCountry ?? fallbackCountry ?? "US";
+    const country = this.inferCountry(text) ?? inferredCountry ?? fallbackCountry ?? "ZZ";
     return { city, country: country.toUpperCase(), remote };
   }
 
@@ -176,8 +177,7 @@ export class LinkedInSource implements IJobSource {
       "united kingdom": "GB", "uk": "GB", "england": "GB", "london": "GB",
       "canada": "CA", "germany": "DE", "france": "FR", "netherlands": "NL",
       "australia": "AU", "india": "IN", "singapore": "SG", "japan": "JP",
-      "dubai": "AE", "uae": "AE", "riyadh": "SA", "saudi": "SA", "qatar": "QA",
-      "remote": "US",
+      "dubai": "AE", "uae": "AE", "united arab emirates": "AE", "riyadh": "SA", "saudi arabia": "SA", "saudi": "SA", "qatar": "QA",
     };
     const lower = text.toLowerCase();
     for (const [keyword, code] of Object.entries(map)) {
