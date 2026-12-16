@@ -1,7 +1,7 @@
 import type {IUserRepository,ILogger} from "@job-search-bot/core";import {createUserProfile,createLocation} from "@job-search-bot/core";import {UserProfileTool} from "@job-search-bot/tools";import type {UpdateProfileRequestDto,ProfileResponseDto} from "../dto/user-profile.dto.js";
 export interface UserProfileServiceDependencies{readonly userRepository:IUserRepository;readonly logger:ILogger;}
 export class UserProfileService{
- private readonly tool:UserProfileTool;constructor(private readonly deps:UserProfileServiceDependencies){this.tool=new UserProfileTool({userRepository:deps.userRepository,logger:deps.logger});}
+ private readonly tool:UserProfileTool;constructor(deps:UserProfileServiceDependencies){this.tool=new UserProfileTool({userRepository:deps.userRepository,logger:deps.logger});}
  async getProfile(userId:string):Promise<ProfileResponseDto|null>{const p=await this.tool.getProfile(userId);return p?this.toDto(p):null;}
  async updateProfile(request:UpdateProfileRequestDto):Promise<ProfileResponseDto>{
  const existing=await this.tool.getProfile(request.userId);
