@@ -2,16 +2,14 @@ import { z } from "zod";
 
 export const OUTPUT_SCHEMA = z.object({
   intent: z.enum(["search", "profile", "settings", "help", "unknown"]),
-  reasoning: z.string(),
-  extractedCriteria: z
-    .object({
-      query: z.string().optional(),
-      skills: z.array(z.string()).optional(),
-      location: z.string().optional(),
-      remote: z.boolean().optional(),
-    })
-    .optional(),
-});
+  reasoning: z.string().max(1_000),
+  extractedCriteria: z.object({
+    query: z.string().trim().max(200).optional(),
+    skills: z.array(z.string().trim().min(1).max(80)).max(30).optional(),
+    location: z.string().trim().max(120).optional(),
+    remote: z.boolean().optional(),
+  }).strict().optional(),
+}).strict();
 
 export type PlannerOutput = z.infer<typeof OUTPUT_SCHEMA>;
 
