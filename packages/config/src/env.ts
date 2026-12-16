@@ -3,7 +3,6 @@ import dotenv from "dotenv";
 import { existsSync } from "node:fs";
 import { resolve } from "node:path";
 
-// Walk up from CWD to find .env at the project root
 function findEnvPath(): string | undefined {
   let dir = process.cwd();
   for (let i = 0; i < 5; i++) {
@@ -15,7 +14,6 @@ function findEnvPath(): string | undefined {
   }
   return undefined;
 }
-
 const envPath = findEnvPath();
 if (envPath) dotenv.config({ path: envPath });
 
@@ -28,13 +26,14 @@ export const EnvSchema = z.object({
   PLAYWRIGHT_HEADLESS: z.enum(["true", "false"]).default("true"),
   LOG_LEVEL: z.enum(["fatal", "error", "warn", "info", "debug", "trace"]).default("info"),
   NODE_ENV: z.enum(["development", "production", "test"]).default("development"),
+  HEALTH_PORT: z.coerce.number().int().min(1).max(65_534).default(8080),
+  WORKER_HEALTH_PORT: z.coerce.number().int().min(1).max(65_535).default(8081),
   RETENTION_CONVERSATION_DAYS: z.coerce.number().int().min(1).max(3650).default(90),
   RETENTION_SEARCH_HISTORY_DAYS: z.coerce.number().int().min(1).max(3650).default(365),
   RETENTION_USAGE_METRIC_DAYS: z.coerce.number().int().min(1).max(3650).default(365),
   RETENTION_SENT_NOTIFICATION_DAYS: z.coerce.number().int().min(1).max(3650).default(90),
   RETENTION_DEAD_NOTIFICATION_DAYS: z.coerce.number().int().min(1).max(3650).default(30),
 });
-
 export type Env = z.infer<typeof EnvSchema>;
 let cachedEnv: Env | undefined;
 export function getEnv(): Env {

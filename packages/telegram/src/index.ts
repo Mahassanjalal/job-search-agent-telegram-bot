@@ -1,25 +1,14 @@
 import { getEnv } from "@job-search-bot/config";
 import {
-  createLogger,
-  PrismaJobRepository,
-  PrismaUserRepository,
-  PrismaNotificationOutboxRepository,
-  PrismaDataRetentionRepository,
-  HttpClient,
-  SerpApiJobSource,
-  PlaywrightBrowserClient,
-  JobicySource,
-  RemoteOkSource,
-  IndeedSource,
-  LinkedInSource,
-  PrismaSavedSearchRepository,
-  PrismaConversationRepository,
-  PrismaUsageRepository,
-  disconnectPrisma,
+  createLogger, PrismaJobRepository, PrismaUserRepository, PrismaNotificationOutboxRepository,
+  PrismaDataRetentionRepository, HttpClient, SerpApiJobSource, PlaywrightBrowserClient,
+  JobicySource, RemoteOkSource, IndeedSource, LinkedInSource, PrismaSavedSearchRepository,
+  PrismaConversationRepository, PrismaUsageRepository, disconnectPrisma,
 } from "@job-search-bot/infrastructure";
 import { configureGeminiProvider } from "@job-search-bot/agent";
 import { WorkflowService, DataRetentionService } from "@job-search-bot/application";
 import { createBot } from "./bot.js";
+import { startHealthServer, stopHealthServer } from "./health.server.js";
 
 async function main(): Promise<void> {
   const env = getEnv();
@@ -49,22 +38,19 @@ async function main(): Promise<void> {
   const conversationRepository = new PrismaConversationRepository(logger.child({ module: "conv_repo" }));
   const savedSearchRepository = new PrismaSavedSearchRepository(logger.child({ module: "saved_repo" }));
   const usageRepository = new PrismaUsageRepository(logger.child({ module: "usage_repo" }));
-
   const jobSources = [
-    ...(env.SERPAPI_API_KEY
-      ? [new SerpApiJobSource({ httpClient, logger: logger.child({ module: "serpapi" }), apiKey: env.SERPAPI_API_KEY })]
-      : []),
+    ...(env.SERPAPI_API_KEY ? [new SerpApiJobSource({ httpClient, logger: logger.child({ module: "serpapi" }), apiKey: env.SERPAPI_API_KEY })] : []),
     new JobicySource({ httpClient, logger: logger.child({ module: "jobicy" }) }),
     new RemoteOkSource({ httpClient, logger: logger.child({ module: "remoteok" }) }),
     new IndeedSource({ browserClient, logger: logger.child({ module: "indeed" }) }),
     new LinkedInSource({ browserClient, logger: logger.child({ module: "linkedin" }), maxResults: 15, maxDetailFetches: 5 }),
   ];
-
   const workflowService = new WorkflowService({
     jobRepository, userRepository, jobSources, conversationRepository, savedSearchRepository,
     usageRepository, notificationOutboxRepository, logger: logger.child({ module: "workflow" }),
   });
   const bot = createBot({ workflowService, logger: logger.child({ module: "bot" }) });
+  const healthServer = await startHealthServer({ port: env.HEALTH_PORT, serviceName: "telegram-bot", logger });
 
   let active = false;
   const runNotificationCycle = async (): Promise<void> => {
@@ -77,12 +63,10 @@ async function main(): Promise<void> {
       logger.error({ error: error instanceof Error ? error.message : String(error) }, "Notification cycle failed");
     } finally { active = false; }
   };
-
   const runRetention = async (): Promise<void> => {
     try { await retentionService.runOnce(); }
     catch (error) { logger.error({ error: error instanceof Error ? error.message : String(error) }, "Data retention run failed"); }
   };
-
   const timer = setInterval(() => void runNotificationCycle(), 60_000);
   timer.unref();
   void runRetention();
@@ -99,6 +83,7 @@ async function main(): Promise<void> {
     clearInterval(timer);
     clearInterval(retentionTimer);
     await bot.stop();
+    await stopHealthServer(healthServer);
     await browserClient.close();
     await disconnectPrisma();
     logger.info({ msg: "Shutdown complete" });
@@ -111,8 +96,4 @@ async function main(): Promise<void> {
     void shutdown("uncaught");
   });
 }
-
-main().catch((error) => {
-  console.error("Failed to start bot:", error);
-  process.exit(1);
-});
+main().catch((error) => { console.error("Failed to start bot:", error); process.exit(1); });
