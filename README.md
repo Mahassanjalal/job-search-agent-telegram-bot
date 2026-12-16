@@ -59,6 +59,8 @@ For an existing database created with the previous `prisma db push` workflow, fo
 | /subscribe | Select daily or weekly alerts |
 | /unsubscribe | Disable alerts |
 | /status | Usage statistics |
+| /exportdata | Download a JSON export of your personal data (private chat only) |
+| /deletedata | Request permanent deletion of your personal data (private chat only, with confirmation) |
 
 Example: Find senior Node.js and Angular jobs in Riyadh.
 
@@ -97,7 +99,7 @@ GitHub Actions also deploys migrations against a clean temporary SQLite database
 
 ## Security and privacy
 
-Never commit `.env`, API keys, tokens, local databases or logs. Avoid logging raw user messages, CVs, profile contents or application data. Apply retention and deletion policies before processing personal CVs.
+Never commit `.env`, API keys, tokens, local databases or logs. Avoid logging raw user messages, CVs, profile contents or application data. Users can export data with `/exportdata` and request deletion with `/deletedata` in a private chat. Retention runs daily; defaults are 90 days for conversations, 365 days for search history and usage metrics, 90 days for sent notification payloads, and 30 days for dead-letter payloads. Configure these periods with the `RETENTION_*_DAYS` variables. Notification payloads are scrubbed while idempotency tombstones remain to prevent duplicate enqueue.
 
 ## Production hardening
 

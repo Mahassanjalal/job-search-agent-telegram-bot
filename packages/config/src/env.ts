@@ -28,19 +28,20 @@ export const EnvSchema = z.object({
   PLAYWRIGHT_HEADLESS: z.enum(["true", "false"]).default("true"),
   LOG_LEVEL: z.enum(["fatal", "error", "warn", "info", "debug", "trace"]).default("info"),
   NODE_ENV: z.enum(["development", "production", "test"]).default("development"),
+  RETENTION_CONVERSATION_DAYS: z.coerce.number().int().min(1).max(3650).default(90),
+  RETENTION_SEARCH_HISTORY_DAYS: z.coerce.number().int().min(1).max(3650).default(365),
+  RETENTION_USAGE_METRIC_DAYS: z.coerce.number().int().min(1).max(3650).default(365),
+  RETENTION_SENT_NOTIFICATION_DAYS: z.coerce.number().int().min(1).max(3650).default(90),
+  RETENTION_DEAD_NOTIFICATION_DAYS: z.coerce.number().int().min(1).max(3650).default(30),
 });
 
 export type Env = z.infer<typeof EnvSchema>;
-
 let cachedEnv: Env | undefined;
-
 export function getEnv(): Env {
   if (cachedEnv === undefined) {
     const result = EnvSchema.safeParse(process.env);
     if (!result.success) {
-      const issues = result.error.issues.map(
-        (i) => `${i.path.join(".")}: ${i.message}`,
-      );
+      const issues = result.error.issues.map((i) => `${i.path.join(".")}: ${i.message}`);
       throw new Error(`Invalid environment configuration:\n${issues.join("\n")}`);
     }
     cachedEnv = result.data;
