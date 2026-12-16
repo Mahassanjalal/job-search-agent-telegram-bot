@@ -46,6 +46,13 @@ function formatJobEntry(job: JobEntryDto, index: number): string {
   if (meta.length > 0) lines.push(meta.join(" · "));
   if (job.matchedSkills?.length) lines.push(`🟢 Skills: ${escapeMarkdownV2(job.matchedSkills.join(", "))}`);
   if (job.missingSkills?.length) lines.push(`🧩 Skill gaps: ${escapeMarkdownV2(job.missingSkills.join(", "))}`);
+  if (job.visaSponsorshipStatus === "available") lines.push("🛂 Sponsorship: source-confirmed");
+  else if (job.visaSponsorshipStatus === "not_available") lines.push("🛂 Sponsorship: not available");
+  else if (job.visaSponsorshipStatus === "unknown") lines.push("🛂 Sponsorship: unverified");
+  if (job.rankingFactors) {
+    const f = job.rankingFactors;
+    lines.push(`📊 Fit: skills ${Math.round(f.skillsMatch * 100)}% · experience ${Math.round(f.experienceMatch * 100)}% · location ${Math.round(f.locationFit * 100)}% · salary ${Math.round(f.salaryFit * 100)}%`);
+  }
   if (match) lines.push(match + applyPart);
   else if (applyPart) lines.push(applyPart.trim().replace(/^·\s*/, ""));
 
