@@ -29,6 +29,7 @@ export const EnvSchema = z.object({
   HEALTH_PORT: z.coerce.number().int().min(1).max(65_534).default(8080),
   WORKER_HEALTH_PORT: z.coerce.number().int().min(1).max(65_535).default(8081),
   RETENTION_CONVERSATION_DAYS: z.coerce.number().int().min(1).max(3650).default(90),
+  RETENTION_SAVED_SEARCH_DAYS: z.coerce.number().int().min(1).max(3650).default(365),
   RETENTION_SEARCH_HISTORY_DAYS: z.coerce.number().int().min(1).max(3650).default(365),
   RETENTION_USAGE_METRIC_DAYS: z.coerce.number().int().min(1).max(3650).default(365),
   RETENTION_SENT_NOTIFICATION_DAYS: z.coerce.number().int().min(1).max(3650).default(90),

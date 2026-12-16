@@ -15,7 +15,6 @@ async function main(): Promise<void> {
   const logger = createLogger(env.LOG_LEVEL);
   logger.info({ nodeEnv: env.NODE_ENV }, "Starting Job Search Bot");
   configureGeminiProvider(env.GEMINI_API_KEY);
-
   const jobRepository = new PrismaJobRepository({ logger: logger.child({ module: "job_repo" }) });
   const userRepository = new PrismaUserRepository({ logger: logger.child({ module: "user_repo" }) });
   const notificationOutboxRepository = new PrismaNotificationOutboxRepository();
@@ -24,6 +23,7 @@ async function main(): Promise<void> {
     logger: logger.child({ module: "data_retention" }),
     policy: {
       conversationDays: env.RETENTION_CONVERSATION_DAYS,
+      savedSearchDays: env.RETENTION_SAVED_SEARCH_DAYS,
       searchHistoryDays: env.RETENTION_SEARCH_HISTORY_DAYS,
       usageMetricDays: env.RETENTION_USAGE_METRIC_DAYS,
       sentNotificationDays: env.RETENTION_SENT_NOTIFICATION_DAYS,
@@ -31,10 +31,7 @@ async function main(): Promise<void> {
     },
   });
   const httpClient = new HttpClient({ logger: logger.child({ module: "http_client" }) });
-  const browserClient = new PlaywrightBrowserClient({
-    logger: logger.child({ module: "browser" }),
-    headless: env.PLAYWRIGHT_HEADLESS !== "false",
-  });
+  const browserClient = new PlaywrightBrowserClient({ logger: logger.child({ module: "browser" }), headless: env.PLAYWRIGHT_HEADLESS !== "false" });
   const conversationRepository = new PrismaConversationRepository(logger.child({ module: "conv_repo" }));
   const savedSearchRepository = new PrismaSavedSearchRepository(logger.child({ module: "saved_repo" }));
   const usageRepository = new PrismaUsageRepository(logger.child({ module: "usage_repo" }));
@@ -51,7 +48,6 @@ async function main(): Promise<void> {
   });
   const bot = createBot({ workflowService, logger: logger.child({ module: "bot" }) });
   const healthServer = await startHealthServer({ port: env.HEALTH_PORT, serviceName: "telegram-bot", logger });
-
   let active = false;
   const runNotificationCycle = async (): Promise<void> => {
     if (active) return;
@@ -59,9 +55,8 @@ async function main(): Promise<void> {
     try {
       const scheduled = await workflowService.notificationService.runDueNotifications();
       if (scheduled.due || scheduled.queued || scheduled.failed) logger.info({ scheduled }, "Notification scheduling cycle completed");
-    } catch (error) {
-      logger.error({ error: error instanceof Error ? error.message : String(error) }, "Notification cycle failed");
-    } finally { active = false; }
+    } catch (error) { logger.error({ error: error instanceof Error ? error.message : String(error) }, "Notification cycle failed"); }
+    finally { active = false; }
   };
   const runRetention = async (): Promise<void> => {
     try { await retentionService.runOnce(); }
@@ -72,28 +67,15 @@ async function main(): Promise<void> {
   void runRetention();
   const retentionTimer = setInterval(() => void runRetention(), 24 * 60 * 60 * 1_000);
   retentionTimer.unref();
-
-  bot.start({ onStart: (info) => {
-    logger.info({ username: info.username }, "Bot started");
-    void runNotificationCycle();
-  }});
-
+  bot.start({ onStart: (info) => { logger.info({ username: info.username }, "Bot started"); void runNotificationCycle(); }});
   const shutdown = async (signal: string): Promise<void> => {
     logger.info({ signal }, "Shutting down");
-    clearInterval(timer);
-    clearInterval(retentionTimer);
-    await bot.stop();
-    await stopHealthServer(healthServer);
-    await browserClient.close();
-    await disconnectPrisma();
-    logger.info({ msg: "Shutdown complete" });
-    process.exit(0);
+    clearInterval(timer); clearInterval(retentionTimer);
+    await bot.stop(); await stopHealthServer(healthServer); await browserClient.close(); await disconnectPrisma();
+    logger.info({ msg: "Shutdown complete" }); process.exit(0);
   };
   process.on("SIGINT", () => void shutdown("SIGINT"));
   process.on("SIGTERM", () => void shutdown("SIGTERM"));
-  process.on("uncaughtException", (error) => {
-    logger.fatal({ error: error.message, stack: error.stack }, "Uncaught exception");
-    void shutdown("uncaught");
-  });
+  process.on("uncaughtException", (error) => { logger.fatal({ error: error.message, stack: error.stack }, "Uncaught exception"); void shutdown("uncaught"); });
 }
 main().catch((error) => { console.error("Failed to start bot:", error); process.exit(1); });

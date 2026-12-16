@@ -103,7 +103,7 @@ The bot exposes `/health/live` and `/health/ready` plus Prometheus metrics at `/
 
 ## Security and privacy
 
-Never commit `.env`, API keys, tokens, local databases or logs. Avoid logging raw user messages, CVs, profile contents or application data. Users can export data with `/exportdata` and request deletion with `/deletedata` in a private chat. Retention runs daily; defaults are 90 days for conversations, 365 days for search history and usage metrics, 90 days for sent notification payloads, and 30 days for dead-letter payloads. Configure these periods with the `RETENTION_*_DAYS` variables. Notification payloads are scrubbed while idempotency tombstones remain to prevent duplicate enqueue.
+Never commit `.env`, API keys, tokens, local databases or logs. Avoid logging raw user messages, CVs, profile contents or application data. Users can export data with `/exportdata` and request deletion with `/deletedata` in a private chat. Retention runs daily; defaults are 90 days for conversations, 365 days for saved searches, search history and usage metrics, 90 days for sent notification payloads, and 30 days for dead-letter payloads. Configure these periods with the `RETENTION_*_DAYS` variables. Notification payloads are scrubbed while idempotency tombstones remain to prevent duplicate enqueue.
 
 ## Production hardening
 
