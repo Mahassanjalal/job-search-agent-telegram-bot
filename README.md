@@ -85,6 +85,10 @@ pnpm build
 
 GitHub Actions also deploys migrations against a clean temporary SQLite database before running type checks, tests and builds.
 
+## Health and metrics
+
+The bot exposes `/health/live` and `/health/ready` plus Prometheus metrics at `/metrics` on port 8080. The worker exposes the same endpoints on port 8081. Restrict both ports to your private network. The Docker image runs as the non-root `node` user, stores SQLite data under `/data/jobs.db`, and includes a readiness health check. Mount a persistent volume at `/data`.
+
 ## Operational limitations
 
 - The bot process scans due subscriptions and enqueues alerts. A separate `start:worker` process claims and delivers them from the durable SQLite outbox. Run one scheduler instance. The Docker image's default startup runs both under a small supervisor; if either exits, the container exits so the platform can restart the service.
@@ -103,7 +107,7 @@ Never commit `.env`, API keys, tokens, local databases or logs. Avoid logging ra
 
 ## Production hardening
 
-The complete audited roadmap, phased acceptance criteria and remaining work are tracked in [docs/PRODUCTION_READINESS_PLAN.md](docs/PRODUCTION_READINESS_PLAN.md).
+The phased implementation status, acceptance criteria and deployment limitations are tracked in [docs/PRODUCTION_READINESS_PLAN.md](docs/PRODUCTION_READINESS_PLAN.md).
 
 ## License
 
