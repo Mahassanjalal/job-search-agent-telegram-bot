@@ -25,5 +25,5 @@ export const JobEntryDtoSchema=z.object({
   rankingFactors:RankingFactorsSchema.optional()
 });
 export type JobEntryDto=z.infer<typeof JobEntryDtoSchema>;
-export const JobSearchResponseDtoSchema=z.object({jobs:z.array(JobEntryDtoSchema),total:z.number(),source:z.string()});
+export const JobSearchResponseDtoSchema=z.object({jobs:z.array(JobEntryDtoSchema),total:z.number(),source:z.string(),failedSources:z.array(z.string()).optional(),ingestionFailed:z.boolean().optional()});
 export type JobSearchResponseDto=z.infer<typeof JobSearchResponseDtoSchema>;
