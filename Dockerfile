@@ -14,9 +14,20 @@ RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates
 WORKDIR /app
 RUN corepack enable && corepack prepare pnpm@10.14.0 --activate
 COPY --from=build /app /app
-RUN pnpm --filter @job-search-bot/infrastructure exec playwright install chromium
+
+# Install browsers in a shared, non-root-readable location.
+ENV PLAYWRIGHT_BROWSERS_PATH=/ms-playwright
+RUN PLAYWRIGHT_BROWSERS_PATH=/ms-playwright pnpm --filter @job-search-bot/infrastructure exec playwright install chromium
+
 ENV NODE_ENV=production
 ENV PLAYWRIGHT_HEADLESS=true
-RUN printf '#!/bin/sh\nset -eu\nmkdir -p /app/packages/infrastructure/src/prisma/data /data\npnpm --filter @job-search-bot/infrastructure db:deploy\nexec pnpm --filter @job-search-bot/telegram start:all\n' > /app/start.sh && chmod +x /app/start.sh
+ENV DATABASE_URL=file:/data/jobs.db
+RUN mkdir -p /data /app/packages/infrastructure/src/prisma/data \
+ && printf '#!/bin/sh\nset -eu\nmkdir -p /data /app/packages/infrastructure/src/prisma/data\npnpm --filter @job-search-bot/infrastructure db:deploy\nexec pnpm --filter @job-search-bot/telegram start:all\n' > /app/start.sh \
+ && chmod +x /app/start.sh \
+ && chown -R node:node /app /data /ms-playwright
+
+USER node
+EXPOSE 8080 8081
 HEALTHCHECK --interval=30s --timeout=5s --start-period=45s --retries=3 CMD node -e "fetch('http://127.0.0.1:8080/health/ready').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"
 CMD ["/app/start.sh"]
