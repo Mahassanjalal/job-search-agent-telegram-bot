@@ -43,7 +43,13 @@ export class MetricsRegistry {
     }
     sample.count++;
     sample.sum += value;
-    sorted.forEach((bucket, index) => { if (value <= bucket) sample!.counts[index] = (sample!.counts[index] ?? 0) + 1; });
+    for (let index = 0; index < sorted.length; index++) {
+      const bucket = sorted[index]!;
+      if (value <= bucket) {
+        const current = sample.counts[index] ?? 0;
+        sample.counts.splice(index, 1, current + 1);
+      }
+    }
   }
 
   renderPrometheus(): string {
