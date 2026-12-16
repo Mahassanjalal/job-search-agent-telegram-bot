@@ -1,6 +1,6 @@
 # Deploying on Railway
 
-This application is currently a **single-instance Telegram polling bot backed by SQLite**. Deploy exactly one replica. The in-process notification scheduler is not safe for multiple replicas; the production-readiness plan tracks the worker/queue separation required before horizontal scaling.
+This application is currently a **single-instance Telegram polling bot backed by SQLite**. Deploy exactly one replica. The bot process runs the subscription scheduler and a supervised notification-worker child process delivers from the same durable SQLite outbox. Multiple bot replicas would duplicate scheduling and are not supported.
 
 ## 1. Deploy from GitHub
 
@@ -10,7 +10,7 @@ This application is currently a **single-instance Telegram polling bot backed by
 4. Set the variables listed below.
 5. Deploy and inspect startup logs before enabling alerts.
 
-The Docker startup script runs `prisma migrate deploy` and then starts the Telegram process. It does not run `prisma db push` and never uses `--accept-data-loss`.
+The Docker startup script runs `prisma migrate deploy` and starts the bot and notification worker under the process supervisor. The image runs as the non-root `node` user, uses `/data/jobs.db`, and exposes internal health/metrics endpoints on ports 8080 (bot) and 8081 (worker). It does not run `prisma db push` and never uses `--accept-data-loss`.
 
 ## 2. Environment variables
 
@@ -24,6 +24,9 @@ The Docker startup script runs `prisma migrate deploy` and then starts the Teleg
 | `PLAYWRIGHT_HEADLESS` | No | Keep `true` in production |
 | `LOG_LEVEL` | No | `info` is the normal production level |
 | `NODE_ENV` | No | Set to `production` |
+| `HEALTH_PORT` | No | Bot liveness/readiness/metrics port; default 8080 |
+| `WORKER_HEALTH_PORT` | No | Worker liveness/readiness/metrics port; default 8081 |
+| `RETENTION_*_DAYS` | No | Configurable retention windows; see `.env.example` |
 
 Never put secrets in Docker build arguments, committed files, or image layers. Set them through Railway's encrypted service variables.
 
@@ -37,7 +40,7 @@ Do not use `prisma db push` or `--accept-data-loss` in production. SQLite rollba
 
 ## 4. Runtime constraints
 
-- Keep the service at one replica. SQLite and the in-process scheduler are single-instance constraints.
+- Keep the service at one replica. SQLite and the in-process scheduler are single-instance constraints; the worker is supervised in the same container.
 - Keep the volume mounted at `/data` and use `DATABASE_URL=file:/data/jobs.db`.
 - Configure Redis as a real reachable service; `localhost` inside Railway is not a managed Redis instance.
 - Browser-backed job sources require Chromium, installed by the runtime Docker stage.
