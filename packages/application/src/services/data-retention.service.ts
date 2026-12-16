@@ -2,12 +2,12 @@ import type { IDataRetentionRepository, ILogger } from "@job-search-bot/core";
 
 export interface DataRetentionPolicy {
   readonly conversationDays: number;
+  readonly savedSearchDays: number;
   readonly searchHistoryDays: number;
   readonly usageMetricDays: number;
   readonly sentNotificationDays: number;
   readonly deadNotificationDays: number;
 }
-
 export class DataRetentionService {
   constructor(private readonly deps: {
     repository: IDataRetentionRepository;
@@ -20,12 +20,12 @@ export class DataRetentionService {
       }
     }
   }
-
   async runOnce(): Promise<void> {
     const now = Date.now();
     const daysAgo = (days: number) => new Date(now - days * 86_400_000);
     const result = await this.deps.repository.purgeExpired({
       conversationsBefore: daysAgo(this.deps.policy.conversationDays),
+      savedSearchesBefore: daysAgo(this.deps.policy.savedSearchDays),
       searchHistoryBefore: daysAgo(this.deps.policy.searchHistoryDays),
       usageBeforeDate: daysAgo(this.deps.policy.usageMetricDays).toISOString().slice(0, 10),
       sentNotificationsBefore: daysAgo(this.deps.policy.sentNotificationDays),
