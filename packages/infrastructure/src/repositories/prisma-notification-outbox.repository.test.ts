@@ -57,7 +57,7 @@ describe("PrismaNotificationOutboxRepository", () => {
 
   it("claims a pending notification once and respects its active lease", async () => {
     await repository.enqueue(message);
-    const now = new Date("2026-12-16T12:00:00.000Z");
+    const now = new Date(Date.now() + 1_000);
 
     const first = await repository.claimBatch("worker-a", now, 60_000, 10);
     const second = await repository.claimBatch("worker-b", now, 60_000, 10);
@@ -69,7 +69,7 @@ describe("PrismaNotificationOutboxRepository", () => {
 
   it("reclaims work after a worker lease expires", async () => {
     await repository.enqueue(message);
-    const now = new Date("2026-12-16T12:00:00.000Z");
+    const now = new Date(Date.now() + 1_000);
     const first = await repository.claimBatch("worker-a", now, 60_000, 10);
     const reclaimed = await repository.claimBatch(
       "worker-b",
@@ -85,7 +85,7 @@ describe("PrismaNotificationOutboxRepository", () => {
 
   it("keeps failed work unavailable until its retry time", async () => {
     await repository.enqueue(message);
-    const now = new Date("2026-12-16T12:00:00.000Z");
+    const now = new Date(Date.now() + 1_000);
     const claimed = await repository.claimBatch("worker-a", now, 60_000, 10);
     const item = claimed.unwrap()[0];
     if (!item) throw new Error("Expected claimed notification");
@@ -101,7 +101,7 @@ describe("PrismaNotificationOutboxRepository", () => {
 
   it("moves exhausted notifications into the dead-letter state", async () => {
     await repository.enqueue(message);
-    const now = new Date("2026-12-16T12:00:00.000Z");
+    const now = new Date(Date.now() + 1_000);
     const claimed = await repository.claimBatch("worker-a", now, 60_000, 10);
     const item = claimed.unwrap()[0];
     if (!item) throw new Error("Expected claimed notification");
