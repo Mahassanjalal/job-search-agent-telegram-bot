@@ -8,6 +8,15 @@ export interface HttpClientDependencies {
 
 // Some job-board APIs (Jobicy, RemoteOK) reject requests with no/empty User-Agent
 // or a JSON Content-Type on GET, and return HTML/JSON that trips strict parsers.
+function safeUrl(raw: string): string {
+  try {
+    const parsed = new URL(raw);
+    return parsed.origin + parsed.pathname;
+  } catch {
+    return "[invalid-url]";
+  }
+}
+
 const DEFAULT_HEADERS: Record<string, string> = {
   "User-Agent":
     "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36",
@@ -24,7 +33,8 @@ export class HttpClient implements IHttpClient {
   public async request<T>(options: HttpRequestOptions): Promise<Result<T, HttpError>> {
     const { method, url, headers, body, timeout = 30_000 } = options;
 
-    this.deps.logger.info({ method, url, headers }, "HttpClient.request START");
+    const logUrl = safeUrl(url);
+    this.deps.logger.info({ method, url: logUrl }, "HttpClient.request START");
 
     const startedAt = Date.now();
     try {
@@ -46,7 +56,7 @@ export class HttpClient implements IHttpClient {
 
       if (body !== undefined && method !== "GET") {
         init.body = JSON.stringify(body);
-        this.deps.logger.debug({ body: init.body }, "HttpClient.request BODY");
+        // Request bodies may contain user search criteria or credentials; never log them.
       }
 
       const response: Response = await fetch(url, init);
@@ -56,18 +66,18 @@ export class HttpClient implements IHttpClient {
       if (!response.ok) {
         const error = new HttpError(
           `HTTP ${response.status}: ${response.statusText}`,
-          { url, statusCode: response.status, method },
+          { url: logUrl, statusCode: response.status, method },
           response.status,
           response.status >= 500,
         );
-        this.deps.logger.error({ url, statusCode: response.status, body: responseBody.slice(0, 500) }, "HttpClient request failed");
+        this.deps.logger.error({ url: logUrl, statusCode: response.status }, "HttpClient request failed");
         return fail(error);
       }
 
       // APIs may return empty bodies on success; tolerate that.
       if (responseBody.trim() === "") {
         this.deps.logger.info(
-          { url, statusCode: response.status, durationMs, body: "(empty)" },
+          { url: logUrl, statusCode: response.status, durationMs },
           "HttpClient.request OK",
         );
         return ok({} as T);
@@ -76,25 +86,25 @@ export class HttpClient implements IHttpClient {
       try {
         const parsed = JSON.parse(responseBody) as T;
         this.deps.logger.info(
-          { url, statusCode: response.status, durationMs, body: responseBody.slice(0, 500) },
+          { url: logUrl, statusCode: response.status, durationMs },
           "HttpClient.request OK",
         );
         return ok(parsed);
       } catch {
         this.deps.logger.warn(
-          { url, statusCode: response.status, durationMs, body: responseBody.slice(0, 500) },
+          { url: logUrl, statusCode: response.status, durationMs },
           "HttpClient.request returned non-JSON body",
         );
-        return fail(new HttpError("Invalid JSON response", { url, method }, response.status, false));
+        return fail(new HttpError("Invalid JSON response", { url: logUrl, method }, response.status, false));
       }
     } catch (error) {
       const httpError = new HttpError(
         error instanceof Error ? error.message : "Unknown HTTP error",
-        { url, method },
+        { url: logUrl, method },
         0,
         true,
       );
-      this.deps.logger.error({ url, error: httpError.message }, "HttpClient request error");
+      this.deps.logger.error({ url: logUrl, error: httpError.message }, "HttpClient request error");
       return fail(httpError);
     }
   }

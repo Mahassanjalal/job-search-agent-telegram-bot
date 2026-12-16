@@ -32,7 +32,7 @@ export class SerpApiJobSource implements IJobSource {
 
   public async search(criteria: JobSearchCriteria): Promise<Result<JobSourceResult, HttpError>> {
     this.deps.logger.info(
-      { query: criteria.query, skills: criteria.skills, location: criteria.location },
+      { hasQuery: Boolean(criteria.query), skillCount: criteria.skills.length, hasLocation: Boolean(criteria.location), remote: criteria.remote ?? false },
       "SerpApiJobSource.search",
     );
 
