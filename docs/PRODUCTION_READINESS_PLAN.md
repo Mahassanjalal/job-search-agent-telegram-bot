@@ -22,7 +22,7 @@ The current deployment documentation contains conflicting instructions about dat
 2. **Application services** — profile management, search orchestration, ingestion, ranking, saved searches, applications and notification use cases.
 3. **Domain** — validated candidate/job models, explicit sponsorship evidence, normalized skills, explainable ranking and deterministic filters.
 4. **Infrastructure** — versioned database migrations, repositories, source adapters, Redis coordination/cache, durable queue and observability.
-5. **Workers** — independently deployable ingestion and notification workers; the bot process must not own recurring work.
+5. **Workers** — a separately running notification delivery worker. For the current SQLite topology, subscription scanning remains in the single bot process; a separate scheduler and ingestion workers are required before multi-host scaling.
 6. **Agent layer** — structured intent extraction and optional enrichment only. LLM output is untrusted input; authorization, filtering, ranking and persistence remain deterministic.
 
 ## Delivery phases
@@ -140,18 +140,36 @@ The current deployment documentation contains conflicting instructions about dat
 - [x] Avoid repeated scans of profiles without usable search criteria; preserve remote-only profile searches.
 - [x] Update deployment, operations and engineering docs with separate bot/worker processes and SQLite same-host constraints.
 
+### Current branch implementation status
+
+- [x] Versioned SQLite baseline/outbox migrations, clean-database CI deployment and existing-database baseline verification.
+- [x] Durable notification outbox with idempotency, leased claims, retry/backoff, rate-limit handling, dead-letter inspection and operator requeue.
+- [x] Separate notification worker, process supervisor, non-root Docker runtime, persistent `/data` volume and Docker readiness check.
+- [x] Source-level timeout boundaries, bounded per-ingestion concurrency, retry jitter, circuit breakers and Prometheus-format source health metrics.
+- [x] Candidate profile DTO validation, bounded values, safe partial updates, explicit clearing and profile regression tests.
+- [x] Planner output schema validation, bounded search input, sponsorship hard filtering and currency-safe salary filtering that retains salary-unknown listings.
+- [x] Factor-level ranking explanations, matched/missing skills and explicit sponsorship evidence in result messages.
+- [x] Private-chat personal-data export and confirmed deletion; configurable daily retention for conversations, saved searches, search history, usage metrics and notification payloads.
+- [x] Redacted search diagnostics, Telegram update correlation IDs, bot/worker liveness and database-readiness endpoints, plus process-local Prometheus metrics.
+- [x] Dependabot configuration for weekly package and GitHub Actions update pull requests.
+- [x] Updated README, operations and migration guidance.
+
 ### Verification
-- [x] GitHub Actions passed Prisma generation, clean SQLite migration deployment, existing SQLite baseline migration, workspace typecheck, all package tests and monorepo build at commit `4354cf32870010a893741195ae392ab4a25429f0`.
-- [ ] Re-run the full pipeline after adding dead-letter operator tooling.
 
-### Remaining production work
-- [ ] Move due-subscription scanning and job ingestion out of the Telegram process when moving to PostgreSQL and multi-host deployment.
-- [ ] Add operational reconciliation for notifications that Telegram may have accepted before a process crash; exactly-once delivery is not possible with the current Telegram send API.
-- [ ] Add source timeouts, bounded concurrency, retry/jitter, circuit breakers and source health metrics.
-- [ ] Complete profile boundary validation, explicit clearing semantics and comprehensive partial-update tests.
-- [ ] Expand matching regression tests and separate hard filters from soft ranking for all candidate preferences.
-- [ ] Add data export/deletion/retention workflows and broader privacy/security tests.
-- [ ] Add structured correlation IDs, metrics, tracing, readiness checks and alerting.
-- [ ] Evaluate PostgreSQL portability and add a durable multi-replica deployment topology before horizontal scaling.
+- [ ] Re-run the full CI pipeline on the final branch head after the latest security, retention and repository-test changes.
+- [ ] Build the Docker image in CI and verify the non-root runtime/healthcheck path; the existing workflow currently verifies TypeScript builds, tests and SQLite migration paths but does not execute a Docker build.
+- [ ] Run a staging smoke test with real Telegram, Gemini and configured job-source credentials. CI does not validate third-party API availability or actual message delivery.
 
-This is an incremental hardening PR, not a claim that every item in the roadmap is already complete.
+### Remaining release limitations
+
+- SQLite remains the only configured Prisma provider. The supported deployment is one host with one bot scheduler and one notification worker sharing the same persistent volume. PostgreSQL, multi-host scheduling and horizontally scaled ingestion are intentionally not enabled by this PR.
+- Subscription scanning still runs in the bot process. Move it to a separately managed scheduler before adding bot replicas.
+- Telegram delivery is at-least-once. A crash after Telegram accepts a message but before the outbox acknowledgement can produce a duplicate; the Telegram send API does not provide an idempotency key.
+- Source timeouts bound how long the workflow waits, but the current source interface does not propagate an AbortSignal to cancel every underlying browser/network operation.
+- Metrics are process-local and reset on restart. There is no OpenTelemetry distributed tracing, alert-rule provisioning, durable metrics backend or LLM token/cost accounting in this PR.
+- Retention controls database-owned records only. Retention by Telegram, Gemini and third-party job sources is governed by their respective terms and settings.
+- Public job-board scraping remains subject to provider terms, anti-bot controls and markup changes; use official APIs/feeds where available.
+- A ranking score is a deterministic heuristic, not a calibrated probability. Validate weights against labeled outcomes before using it for high-impact decisions.
+- The project has not been deployed to a live production environment by this PR; backup/restore and provider smoke tests must be completed in the target hosting account.
+
+This PR hardens the current single-host SQLite deployment and closes the application-level phases that can be verified in repository CI. The limitations above are deliberate release gates, not features to claim as completed.
