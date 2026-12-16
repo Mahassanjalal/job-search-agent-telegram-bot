@@ -18,6 +18,29 @@ export interface NotificationWorkerSummary {
   failed: number;
 }
 
+interface TelegramErrorDetails {
+  readonly message: string;
+  readonly errorCode?: number;
+  readonly retryAfterSeconds?: number;
+}
+
+function getTelegramErrorDetails(error: unknown): TelegramErrorDetails {
+  if (error instanceof Error) {
+    const value = error as Error & {
+      error_code?: unknown;
+      parameters?: { retry_after?: unknown };
+    };
+    return {
+      message: value.message,
+      ...(typeof value.error_code === "number" ? { errorCode: value.error_code } : {}),
+      ...(typeof value.parameters?.retry_after === "number"
+        ? { retryAfterSeconds: value.parameters.retry_after }
+        : {}),
+    };
+  }
+  return { message: String(error) };
+}
+
 export class NotificationOutboxWorker {
   private readonly workerId: string;
   private readonly batchSize: number;
@@ -95,15 +118,26 @@ export class NotificationOutboxWorker {
       }
       summary.sent++;
     } catch (error) {
-      const message = error instanceof Error ? error.message : String(error);
-      const delay = Math.min(60 * 60_000, 5_000 * 2 ** Math.max(0, notification.attempts - 1));
-      const retryAt = new Date(Date.now() + delay);
+      const details = getTelegramErrorDetails(error);
+      const permanentClientError =
+        details.errorCode !== undefined &&
+        details.errorCode >= 400 &&
+        details.errorCode < 500 &&
+        details.errorCode !== 429;
+      const exponentialDelay = Math.min(
+        60 * 60_000,
+        5_000 * 2 ** Math.max(0, notification.attempts - 1),
+      );
+      const retryAfterDelay = details.retryAfterSeconds === undefined
+        ? 0
+        : Math.max(0, details.retryAfterSeconds) * 1_000 + 500;
+      const retryAt = new Date(Date.now() + Math.max(exponentialDelay, retryAfterDelay));
       const result = await this.deps.outboxRepository.markFailed(
         notification.id,
         this.workerId,
-        message,
+        details.message,
         retryAt,
-        this.maxAttempts,
+        permanentClientError ? notification.attempts : this.maxAttempts,
       );
       if (!result.ok) {
         summary.failed++;
