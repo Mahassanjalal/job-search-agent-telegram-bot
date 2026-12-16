@@ -11,7 +11,7 @@ export class PrismaJobRepository implements IJobRepository{
  if(c.location?.city)clauses.push({locationCity:{contains:c.location.city}});
  if(c.remote!==undefined)clauses.push({remote:c.remote});
  if(c.employmentType)clauses.push({employmentType:c.employmentType});
- if(c.visaSponsorship===true)clauses.push({OR:[{visaSponsorshipStatus:"available"},{visaSponsorship:true}]});
+ if(c.visaSponsorship===true)clauses.push({visaSponsorshipStatus:"available"});
  if(c.salary){clauses.push({salaryCurrency:c.salary.currency});clauses.push({AND:[{OR:[{salaryMin:null},{salaryMin:{lte:c.salary.max}}]},{OR:[{salaryMax:null},{salaryMax:{gte:c.salary.min}}]}]});}
  if(c.postedWithinDays!==undefined)clauses.push({postedAt:{gte:new Date(Date.now()-c.postedWithinDays*86400000)}});
  const where=clauses.length?{AND:clauses}:{};const total=await this.prisma.job.count({where:where as never});const rows=await this.prisma.job.findMany({where:where as never,orderBy:{postedAt:"desc"},skip:c.page*c.limit,take:c.limit});
