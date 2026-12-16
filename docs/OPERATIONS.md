@@ -54,7 +54,7 @@ Alert when every configured source fails, scheduled notifications fall behind, o
 - Public job-board scraping can be blocked or break after markup changes.
 - Notification scheduling still runs in the bot process; only delivery is delegated to a standalone worker.
 - Outbox delivery is at-least-once, not exactly-once. A crash between Telegram accepting a message and marking the row sent can lead to a duplicate after the 60-second lease expires.
-- Dead-letter rows currently require operator inspection; a safe admin replay command/UI is not yet implemented.
+- Inspect dead-letter metadata with `pnpm --filter @job-search-bot/telegram notifications:admin -- list-dead [limit]`. Requeue one record with `pnpm --filter @job-search-bot/telegram notifications:admin -- requeue-dead <outbox-id>`. The list intentionally omits message bodies. Requeue only after correcting the underlying recipient/provider issue; the normal worker handles delivery.
 - SQLite requires the bot and worker to share one local persistent volume; use PostgreSQL before deploying across hosts.
 - Ranking weights require evaluation against labeled outcomes.
 - Data export/deletion and formal retention workflows remain part of the hardening roadmap.

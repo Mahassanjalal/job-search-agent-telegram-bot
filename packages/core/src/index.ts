@@ -24,4 +24,4 @@ export type { IBrowserClient, BrowserFetchOptions } from "./ports/browser-client
 export type { ISavedSearchRepository } from "./ports/saved-search-repository.js";
 export type { IConversationRepository } from "./ports/conversation-repository.js";
 export type { IUsageRepository } from "./ports/usage-repository.js";
-export type { INotificationOutboxRepository, NotificationOutboxMessage, ClaimedNotification } from "./ports/notification-outbox-repository.js";
+export type { INotificationOutboxRepository, NotificationOutboxMessage, ClaimedNotification, DeadLetterNotification } from "./ports/notification-outbox-repository.js";

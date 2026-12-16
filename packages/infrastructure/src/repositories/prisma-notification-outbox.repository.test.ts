@@ -99,6 +99,40 @@ describe("PrismaNotificationOutboxRepository", () => {
     expect(retry.unwrap()[0]?.attempts).toBe(2);
   });
 
+  it("lists dead-letter metadata without exposing the message body and supports explicit requeue", async () => {
+    await repository.enqueue(message);
+    const now = new Date(Date.now() + 1_000);
+    const claimed = await repository.claimBatch("worker-a", now, 60_000, 10);
+    const item = claimed.unwrap()[0];
+    if (!item) throw new Error("Expected claimed notification");
+
+    expect((await repository.markFailed(item.id, "worker-a", "recipient blocked", now, 1)).unwrap()).toBe("dead");
+
+    const dead = (await repository.listDead()).unwrap();
+    expect(dead).toHaveLength(1);
+    expect(dead[0]).toMatchObject({
+      id: item.id,
+      userId: "user-1",
+      chatId: "chat-1",
+      attempts: 1,
+      lastError: "recipient blocked",
+    });
+    expect(dead[0]).not.toHaveProperty("message");
+
+    const requeued = await repository.requeueDead(item.id, new Date(now.getTime() + 1_000));
+    expect(requeued.unwrap()).toBe(true);
+    expect((await repository.listDead()).unwrap()).toHaveLength(0);
+    const retry = await repository.claimBatch("worker-b", new Date(now.getTime() + 1_000), 60_000, 10);
+    expect(retry.unwrap()).toHaveLength(1);
+    expect(retry.unwrap()[0]?.attempts).toBe(1);
+  });
+
+  it("does not requeue a notification that is not dead", async () => {
+    await repository.enqueue(message);
+    expect((await repository.requeueDead("missing-or-pending", new Date())).unwrap()).toBe(false);
+    expect((await repository.listDead()).unwrap()).toHaveLength(0);
+  });
+
   it("moves exhausted notifications into the dead-letter state", async () => {
     await repository.enqueue(message);
     const now = new Date(Date.now() + 1_000);

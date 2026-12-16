@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { DatabaseError, fail, ok } from "@job-search-bot/core";
 import type {
   ClaimedNotification,
+  DeadLetterNotification,
   INotificationOutboxRepository,
   NotificationOutboxMessage,
   Result,
@@ -152,6 +153,49 @@ export class PrismaNotificationOutboxRepository implements INotificationOutboxRe
         : fail(new DatabaseError("OUTBOX_LEASE_LOST", "Notification lease was lost while recording failure", { id }, true));
     } catch {
       return fail(new DatabaseError("OUTBOX_MARK_FAILED_FAILED", "Could not record notification failure", { id }, true));
+    }
+  }
+
+  async listDead(limit = 20): Promise<Result<readonly DeadLetterNotification[], DatabaseError>> {
+    try {
+      const rows = await this.prisma.notificationOutbox.findMany({
+        where: { status: "dead" },
+        orderBy: [{ updatedAt: "desc" }, { createdAt: "desc" }],
+        take: Math.max(1, Math.min(limit, 100)),
+        select: {
+          id: true,
+          userId: true,
+          chatId: true,
+          attempts: true,
+          lastError: true,
+          createdAt: true,
+          updatedAt: true,
+        },
+      });
+      return ok(rows);
+    } catch {
+      return fail(new DatabaseError("OUTBOX_LIST_DEAD_FAILED", "Could not list dead-letter notifications", {}, true));
+    }
+  }
+
+  async requeueDead(id: string, now: Date): Promise<Result<boolean, DatabaseError>> {
+    try {
+      const updated = await this.prisma.notificationOutbox.updateMany({
+        where: { id, status: "dead" },
+        data: {
+          status: "pending",
+          attempts: 0,
+          availableAt: now,
+          lockedAt: null,
+          lockToken: null,
+          lastError: null,
+          sentAt: null,
+          updatedAt: now,
+        },
+      });
+      return ok(updated.count === 1);
+    } catch {
+      return fail(new DatabaseError("OUTBOX_REQUEUE_DEAD_FAILED", "Could not requeue dead-letter notification", { id }, true));
     }
   }
 }
