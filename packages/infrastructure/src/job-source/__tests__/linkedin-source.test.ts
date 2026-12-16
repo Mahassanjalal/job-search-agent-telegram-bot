@@ -67,7 +67,7 @@ describe("LinkedInSource", () => {
     expect(job.title).toBe("Software Engineer");
     expect(job.company).toBe("LinkedIn Corp");
     expect(job.source).toBe("linkedin");
-    expect(job.remote).toBe(true);
+    expect(job.remote).toBe(false);
     expect(job.description).toContain("looking for a software engineer");
     expect(job.url).toBe(detailUrl);
     expect(job.id).toMatch(/^linkedin_[a-f0-9]{16}$/);

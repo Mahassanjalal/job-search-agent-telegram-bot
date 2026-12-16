@@ -56,7 +56,7 @@ ENV PLAYWRIGHT_HEADLESS=true
 
 # Ensure the SQLite schema exists on the mounted volume, then start the bot.
 # --schema is absolute for the same reason as the build stage.
-RUN printf '#!/bin/sh\nset -e\npnpm --filter @job-search-bot/infrastructure exec prisma db push --skip-generate --accept-data-loss --schema=/app/packages/infrastructure/src/prisma/schema.prisma\npnpm --filter @job-search-bot/telegram start\n' > /app/start.sh \
+RUN printf '#!/bin/sh\nset -e\nmkdir -p /app/packages/infrastructure/src/prisma/data\npnpm --filter @job-search-bot/infrastructure exec prisma db push --skip-generate  --schema=/app/packages/infrastructure/src/prisma/schema.prisma\npnpm --filter @job-search-bot/telegram start\n' > /app/start.sh \
  && chmod +x /app/start.sh
 
 CMD ["/app/start.sh"]

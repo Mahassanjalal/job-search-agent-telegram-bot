@@ -2,7 +2,13 @@ node_modules/
 dist/
 coverage/
 .env
-.env.local
+.env.*
+!.env.example
 *.log
+*.db
+*.db-journal
+*.sqlite
+*.sqlite3
+*.tsbuildinfo
 .turbo/
 .cache/

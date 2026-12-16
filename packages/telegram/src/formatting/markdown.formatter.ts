@@ -44,6 +44,8 @@ function formatJobEntry(job: JobEntryDto, index: number): string {
 
   lines.push(`${index + 1}\\. *${escapeMarkdownV2(job.title)}* — _${escapeMarkdownV2(job.company)}_`);
   if (meta.length > 0) lines.push(meta.join(" · "));
+  if (job.matchedSkills?.length) lines.push(`🟢 Skills: ${escapeMarkdownV2(job.matchedSkills.join(", "))}`);
+  if (job.missingSkills?.length) lines.push(`🧩 Skill gaps: ${escapeMarkdownV2(job.missingSkills.join(", "))}`);
   if (match) lines.push(match + applyPart);
   else if (applyPart) lines.push(applyPart.trim().replace(/^·\s*/, ""));
 
@@ -105,6 +107,7 @@ export function formatProfileResponse(
     preferredSalary?: string;
     preferredLocation?: string;
     preferredRemote: boolean;
+    visaSponsorship?: boolean;
     notificationEnabled: boolean;
     searchInterval: string;
   },
@@ -116,6 +119,7 @@ export function formatProfileResponse(
   if (profile.preferredSalary) lines.push(`*Salary:* ${escapeMarkdownV2(profile.preferredSalary)}`);
   if (profile.preferredLocation) lines.push(`*Location:* ${escapeMarkdownV2(profile.preferredLocation)}`);
   lines.push(`*Remote:* ${profile.preferredRemote ? "✅ Yes" : "❌ No"}`);
+  if (profile.visaSponsorship !== undefined) lines.push(`*Visa sponsorship needed:* ${profile.visaSponsorship ? "✅ Yes" : "❌ No"}`);
   lines.push(`*Notifications:* ${profile.notificationEnabled ? "✅ " + escapeMarkdownV2(profile.searchInterval) : "❌ Off"}`);
 
   lines.push("", "Use /subscribe or /unsubscribe to manage alerts\\.");

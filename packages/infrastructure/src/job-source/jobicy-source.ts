@@ -1,4 +1,4 @@
-import { ok, fail, HttpError, createJob, createStableJobId } from "@job-search-bot/core";
+import { ok, fail, HttpError, createJob, createStableJobId, extractJobSkills, classifyVisaSponsorship } from "@job-search-bot/core";
 import type { IJobSource, JobSourceResult, JobSearchCriteria, IHttpClient, ILogger, Result } from "@job-search-bot/core";
 
 export interface JobicySourceDependencies {
@@ -50,7 +50,8 @@ export class JobicySource implements IJobSource {
         ? { min: item.hourlySalaryMin, max: item.hourlySalaryMax ?? item.hourlySalaryMin, currency: "USD" }
         : undefined;
 
-    const postedAt = item.pubDate ? new Date(item.pubDate).toISOString() : new Date().toISOString();
+    const postedAt = item.pubDate && !Number.isNaN(new Date(item.pubDate).getTime()) ? new Date(item.pubDate).toISOString() : new Date(0).toISOString();
+    const description = item.jobDescription ?? item.jobExcerpt ?? "";
     const url = item.url ?? `https://jobicy.com/jobs/${item.id ?? index}`;
     const type = item.jobType?.toLowerCase() ?? "";
 
@@ -58,17 +59,18 @@ export class JobicySource implements IJobSource {
       id: createStableJobId({ source: this.name, title: item.jobTitle, company: item.companyName, postedAt, url }),
       title: item.jobTitle,
       company: item.companyName,
-      description: item.jobDescription ?? item.jobExcerpt ?? "",
+      description: description.trim() || `${item.jobTitle} at ${item.companyName}`,
       url,
-      location: { city: item.jobCity ?? "Remote", country: "US", remote: true },
+      location: { city: item.jobCity ?? "Remote", country: criteria.location?.country ?? "ZZ", remote: true },
       salary,
       employmentType: type.includes("full") ? "full-time" : type.includes("part") ? "part-time" : type.includes("contract") ? "contract" : "full-time",
-      skills: criteria.skills.length > 0 ? criteria.skills : [],
+      skills: extractJobSkills(description, item.jobIndustry ?? []),
       experience: item.seniority?.toLowerCase() ?? undefined,
       postedAt,
       source: this.name,
       companyPriority: 0,
       visaSponsorship: false,
+      visaSponsorshipStatus: classifyVisaSponsorship(description),
       language: "en",
       remote: true,
     });
