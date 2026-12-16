@@ -33,8 +33,15 @@ export class JobIngestionService {
    * does not abort the others.
    */
   public async fetchAndPersist(request: JobSearchRequestDto): Promise<IngestionSummary> {
+    // Search criteria can contain personal candidate information. Log only
+    // operational metadata; never emit raw query, skill or location values.
     this.deps.logger.info(
-      { query: request.query, skills: request.skills, location: request.location },
+      {
+        hasQuery: Boolean(request.query?.trim()),
+        skillCount: request.skills?.length ?? 0,
+        hasLocation: Boolean(request.location?.trim()),
+        remoteRequested: request.remote ?? null,
+      },
       "JobIngestionService.fetchAndPersist",
     );
 

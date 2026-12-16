@@ -22,6 +22,7 @@ export type { RedisCacheRepositoryDependencies } from "./repositories/redis-cach
 export { PrismaSavedSearchRepository } from "./repositories/prisma-saved-search.repository.js";
 export { PrismaConversationRepository } from "./repositories/prisma-conversation.repository.js";
 export { PrismaUsageRepository } from "./repositories/prisma-usage.repository.js";
+export { PrismaNotificationOutboxRepository } from "./repositories/prisma-notification-outbox.repository.js";
 
 // Job Sources
 export {

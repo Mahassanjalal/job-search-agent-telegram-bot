@@ -1,174 +1,59 @@
 # Deploying on Railway
 
-This guide covers deploying the Job Search Agent Telegram bot to [Railway](https://railway.com).
+This application is currently a **single-instance Telegram polling bot backed by SQLite**. Deploy exactly one replica. The in-process notification scheduler is not safe for multiple replicas; the production-readiness plan tracks the worker/queue separation required before horizontal scaling.
 
-## Why a Dockerfile (not Nixpacks)
+## 1. Deploy from GitHub
 
-The app uses **Playwright** to scrape Indeed/LinkedIn. Playwright needs a Chromium
-binary **and** system libraries (libnss3, libatk, etc.). Railway's default Nixpacks
-build does **not** install those automatically, so the bot would crash at runtime.
-A Dockerfile gives us full control to `apt-get install` the deps and `playwright install`
-the browser. So we deploy as a Docker image.
+1. Create a Railway service from this repository.
+2. Select the repository's Dockerfile as the builder.
+3. Attach a persistent volume mounted at `/data`.
+4. Set the variables listed below.
+5. Deploy and inspect startup logs before enabling alerts.
 
-## 1. Add a Dockerfile
+The Docker startup script runs `prisma migrate deploy` and then starts the Telegram process. It does not run `prisma db push` and never uses `--accept-data-loss`.
 
-Create `Dockerfile` at the repo root:
+## 2. Environment variables
 
-```dockerfile
-# ---- Build stage ----
-FROM node:20-slim AS build
-
-WORKDIR /app
-
-# pnpm via corepack
-RUN corepack enable && corepack prepare pnpm@10.14.0 --activate
-
-# Install deps (lockfile + workspace manifests only; full source is already in ./packages)
-COPY pnpm-workspace.yaml pnpm-lock.yaml package.json ./
-COPY packages ./packages
-
-RUN pnpm install --frozen-lockfile
-
-# Build every package and generate the Prisma client.
-# (Do NOT run `prisma db push` here — there's no database at build time.
-#  The schema is pushed at container startup against the mounted volume.)
-RUN pnpm -r build \
- && pnpm --filter @job-search-bot/infrastructure exec prisma generate
-
-# ---- Runtime stage ----
-FROM node:20-slim AS runtime
-
-RUN apt-get update && apt-get install -y --no-install-recommends \
-    ca-certificates fonts-liberation libnss3 libatk1.0-0 libatk-bridge2.0-0 \
-    libcups2 libdrm2 libxkbcommon0 libxcomposite1 libxdamage1 libxfixes3 \
-    libxrandr2 libgbm1 libasound2 libpango-1.0-0 libcairo2 libatspi2.0-0 \
-    && rm -rf /var/lib/apt/lists/*
-
-WORKDIR /app
-
-RUN corepack enable && corepack prepare pnpm@10.14.0 --activate
-
-# Copy built app + node_modules
-COPY --from=build /app /app
-
-# Chromium lives outside /app by default, so install it in THIS stage.
-RUN pnpm --filter @job-search-bot/infrastructure exec playwright install chromium
-
-ENV NODE_ENV=production
-ENV PLAYWRIGHT_HEADLESS=true
-
-# Ensure the SQLite schema exists on the mounted volume, then start the bot.
-RUN printf '#!/bin/sh\nset -e\npnpm --filter @job-search-bot/infrastructure exec prisma db push --skip-generate --accept-data-loss\npnpm --filter @job-search-bot/telegram start\n' > /app/start.sh \
- && chmod +x /app/start.sh
-
-CMD ["/app/start.sh"]
-```
-
-Notes:
-- `prisma db push` is run at **container startup** (`start.sh`), not at build time — there
-  is no database available during the build, and the schema must be applied to the
-  mounted volume (see §5) so data survives redeploys.
-- Playwright's Chromium is installed in the `runtime` stage (cached under
-  `/root/.cache/ms-playwright`, outside `/app`), so it's present where the bot actually runs.
-- No `EXPOSE` is needed — the bot is not an HTTP server.
-
-## 2. Add `.dockerignore`
-
-Create `.dockerignore` at the repo root so the image stays small and avoids stale builds:
-
-```
-node_modules
-**/node_modules
-dist
-**/dist
-.git
-.env
-*.log
-coverage
-```
-
-## 3. Deploy on Railway
-
-1. Go to Railway → **New Project** → **Deploy from GitHub repo**.
-2. Select this repository.
-3. Railway auto-detects the `Dockerfile` and builds it. (If it tries Nixpacks instead,
-   set the service's **Build** → **Dockerfile** explicitly.)
-4. Add the **Start Command** if not picked up:
-   `pnpm --filter @job-search-bot/telegram start`
-5. Set **Healthcheck** to off (the bot is not an HTTP server, so there's no port to probe).
-   Railway will keep the process running as long as it doesn't exit.
-
-## 4. Environment Variables
-
-Set these in Railway → service → **Variables**:
-
-| Variable | Required | Notes |
+| Variable | Required | Description |
 |---|---|---|
-| `TELEGRAM_BOT_TOKEN` | ✅ | From @BotFather |
-| `GEMINI_API_KEY` | ✅ | From aistudio.google.com |
-| `SERPAPI_API_KEY` | ⬜ | Optional — SerpAPI source is disabled by default |
-| `DATABASE_URL` | ⬜ | Default `file:./dev.db` (ephemeral — see below) |
-| `REDIS_URL` | ⬜ | Default `redis://localhost:6379`. See Redis caveat below |
-| `PLAYWRIGHT_HEADLESS` | ⬜ | Leave as `true` (default) on Railway |
-| `LOG_LEVEL` | ⬜ | `info` is fine; use `debug` for troubleshooting |
-| `NODE_ENV` | ⬜ | Set to `production` |
+| `TELEGRAM_BOT_TOKEN` | Yes | Token from @BotFather |
+| `GEMINI_API_KEY` | Yes | Gemini API key |
+| `DATABASE_URL` | Yes | Set to `file:/data/jobs.db` for the Railway volume |
+| `REDIS_URL` | Recommended | Reachable Redis URL used for cache/deduplication |
+| `SERPAPI_API_KEY` | No | Enables the SerpAPI job source |
+| `PLAYWRIGHT_HEADLESS` | No | Keep `true` in production |
+| `LOG_LEVEL` | No | `info` is the normal production level |
+| `NODE_ENV` | No | Set to `production` |
 
-## 5. Persisting the SQLite database (IMPORTANT)
+Never put secrets in Docker build arguments, committed files, or image layers. Set them through Railway's encrypted service variables.
 
-Railway's filesystem is **ephemeral** — every deploy resets files written to the image.
-A default `DATABASE_URL=file:./dev.db` means your saved searches, usage stats, and any
-saved profiles vanish on each redeploy.
+## 3. Database migration and existing data
 
-Two options:
+For a brand-new volume, `prisma migrate deploy` creates the schema from committed migration files.
 
-**Option A — Railway Volume (keep SQLite, matches current design):**
-1. In Railway → service → **Volumes**, create a volume mounted at `/data`.
-2. Set `DATABASE_URL=file:/data/dev.db`.
-3. Add a one-time `prisma db push` after first deploy, or bake it into the Dockerfile
-   (already done above with `prisma db push` at build time — but volume data is separate
-   from the image, so the first run against the new volume needs the schema).
+For a volume that already contains a database created by the old `prisma db push` flow, do not let the initial migration execute against existing tables. Stop the service, back up the database, and follow [the one-time baseline procedure](DATA_MIGRATIONS.md). After baseline, the normal container startup can safely apply future migrations.
 
-   Simplest: add a small startup step. Change the Dockerfile `CMD` to a script that
-   ensures the schema exists, then starts:
+Do not use `prisma db push` or `--accept-data-loss` in production. SQLite rollback is restore-from-backup; take and verify backups before every release.
 
-   ```dockerfile
-   # at end of runtime stage
-   RUN printf '#!/bin/sh\nset -e\npnpm --filter @job-search-bot/infrastructure exec prisma db push --skip-generate --accept-data-loss\npnpm --filter @job-search-bot/telegram start\n' > /app/start.sh && chmod +x /app/start.sh
-   CMD ["/app/start.sh"]
-   ```
+## 4. Runtime constraints
 
-   (The `--accept-data-loss` is safe here because the schema is the only thing created.)
+- Keep the service at one replica. SQLite and the in-process scheduler are single-instance constraints.
+- Keep the volume mounted at `/data` and use `DATABASE_URL=file:/data/jobs.db`.
+- Configure Redis as a real reachable service; `localhost` inside Railway is not a managed Redis instance.
+- Browser-backed job sources require Chromium, installed by the runtime Docker stage.
+- Public HTML scraping can fail when provider markup or access policies change. Source failure must not be interpreted as proof that no jobs exist.
 
-**Option B — Switch to Postgres (more robust):**
-Railway offers a managed Postgres add-on. Change `DATABASE_URL` to the provided
-`postgresql://...` and update `prisma/schema.prisma` datasource to `provider = "postgresql"`.
-No code changes needed elsewhere — the repos run raw SQL that is mostly SQLite-compatible,
-but you'd need to swap `INSERT OR REPLACE` / `INSERT OR IGNORE` for Postgres `ON CONFLICT`
-syntax. Prefer Option A unless you need scale.
+## 5. Deployment verification
 
-## 6. Redis caveat
+After deploy:
 
-`RedisCacheRepository` connects in its constructor, so at startup the app tries to reach
-`REDIS_URL` even though the cache is never actually used in the live flow. To avoid
-connection-error noise:
-- Either add Railway's **Redis** add-on and set `REDIS_URL` to it, or
-- Leave `REDIS_URL` unset (defaults to `localhost:6379`); ioredis logs errors but the bot
-  keeps running. Rate limiting stays unimplemented either way (see AGENTS.md §10.6).
+1. Confirm migration logs report success.
+2. Confirm the Telegram bot starts and responds to `/start` and `/status`.
+3. Run a small search and verify source success/failure logs.
+4. Restart/redeploy and confirm profiles and saved searches persist.
+5. Subscribe a test account, confirm delivery, then unsubscribe.
+6. Confirm the service is configured with one replica.
 
-## 7. Verify
+## 6. Before enabling horizontal scaling
 
-After deploy, open the bot in Telegram and send `/start`, then a search like
-`Find me React jobs in Dubai`. Watch Railway **Logs** for:
-- `Bot started` with the bot username
-- Any `Prisma` or `Playwright` errors (means build-stage browser install failed)
-- `/status` should return uptime + search counts
-
-## Quick reference
-
-```bash
-# Build/test the image locally before pushing
-docker build -t job-search-bot .
-
-# Run locally with env
-docker run --env-file .env -p 3000:3000 job-search-bot
-```
+Do not increase replica count until recurring notifications have been moved to a dedicated worker backed by durable queue/outbox semantics, atomic notification claims, idempotency keys and retry/dead-letter handling. Move persistence to PostgreSQL and verify all repository SQL is portable before multi-replica operation.

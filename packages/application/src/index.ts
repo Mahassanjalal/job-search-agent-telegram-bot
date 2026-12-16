@@ -19,3 +19,5 @@ export { SavedSearchService } from "./services/saved-search.service.js";
 export type { SavedSearchServiceDependencies } from "./services/saved-search.service.js";
 export { NotificationService } from "./services/notification.service.js";
 export type { NotificationServiceDependencies } from "./services/notification.service.js";
+export { NotificationOutboxWorker } from "./services/notification-outbox.worker.js";
+export type { NotificationWorkerDependencies, NotificationWorkerSummary } from "./services/notification-outbox.worker.js";
