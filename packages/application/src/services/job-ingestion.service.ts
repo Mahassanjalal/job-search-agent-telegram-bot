@@ -1,50 +1,98 @@
 import type { IJobRepository, ILogger, IJobSource, Job } from "@job-search-bot/core";
 import { createJobSearchCriteria, dedupeJobs, resolveLocation } from "@job-search-bot/core";
 import type { JobSearchRequestDto } from "../dto/job-search.dto.js";
+import { runtimeMetrics } from "../observability/metrics.js";
 
 export interface JobIngestionServiceDependencies {
   readonly jobRepository: IJobRepository;
   readonly jobSources: readonly IJobSource[];
   readonly logger: ILogger;
+  readonly sourceTimeoutMs?: number;
+  readonly maxSourceConcurrency?: number;
+  readonly maxSourceRetries?: number;
+  readonly circuitBreakerThreshold?: number;
+  readonly circuitBreakerCooldownMs?: number;
 }
 
 export interface IngestionSummary {
-  /** Total jobs collected before dedup (sum of all sources, incl. cross-source dupes). */
   readonly fetched: number;
-  /** Unique jobs after cross-source dedup. */
   readonly unique: number;
-  /** Unique jobs actually inserted (existing rows skipped). */
   readonly inserted: number;
-  /** Sources that failed (name -> error message). */
   readonly failed: ReadonlyArray<{ source: string; error: string }>;
 }
 
-export class JobIngestionService {
-  private readonly deps: JobIngestionServiceDependencies;
+interface SourceHealthState {
+  consecutiveFailures: number;
+  openUntil: number;
+}
 
-  constructor(deps: JobIngestionServiceDependencies) {
-    this.deps = deps;
+interface SourceExecutionResult {
+  readonly source: string;
+  readonly jobs: readonly Job[];
+  readonly error?: string;
+  readonly durationMs: number;
+  readonly attempts: number;
+}
+
+function errorDetails(error: unknown): { message: string; retryable: boolean } {
+  if (typeof error === "object" && error !== null) {
+    const value = error as { message?: unknown; retryable?: unknown; statusCode?: unknown };
+    const status = typeof value.statusCode === "number" ? value.statusCode : undefined;
+    return {
+      message: typeof value.message === "string" ? value.message : "Unknown source error",
+      retryable: value.retryable === true || status === 0 || status === 429 || (status !== undefined && status >= 500),
+    };
+  }
+  return { message: String(error), retryable: false };
+}
+
+function mapWithConcurrency<T, U>(
+  items: readonly T[],
+  concurrency: number,
+  mapper: (item: T, index: number) => Promise<U>,
+): Promise<U[]> {
+  const output = new Array<U>(items.length);
+  let cursor = 0;
+  const workerCount = Math.min(items.length, Math.max(1, concurrency));
+  return Promise.all(Array.from({ length: workerCount }, async () => {
+    while (true) {
+      const index = cursor++;
+      if (index >= items.length) return;
+      output[index] = await mapper(items[index]!, index);
+    }
+  })).then(() => output);
+}
+
+export class JobIngestionService {
+  private readonly sourceHealth = new Map<string, SourceHealthState>();
+  private readonly sourceTimeoutMs: number;
+  private readonly maxSourceConcurrency: number;
+  private readonly maxSourceRetries: number;
+  private readonly circuitBreakerThreshold: number;
+  private readonly circuitBreakerCooldownMs: number;
+
+  constructor(private readonly deps: JobIngestionServiceDependencies) {
+    this.sourceTimeoutMs = deps.sourceTimeoutMs ?? 40_000;
+    this.maxSourceConcurrency = deps.maxSourceConcurrency ?? 3;
+    this.maxSourceRetries = deps.maxSourceRetries ?? 1;
+    this.circuitBreakerThreshold = deps.circuitBreakerThreshold ?? 3;
+    this.circuitBreakerCooldownMs = deps.circuitBreakerCooldownMs ?? 60_000;
   }
 
-  /**
-   * Fetch every configured job source concurrently, combine their results,
-   * drop duplicates that appear across multiple providers, and persist the
-   * unique set. Failures of individual sources are isolated — one bad source
-   * does not abort the others.
-   */
   public async fetchAndPersist(request: JobSearchRequestDto): Promise<IngestionSummary> {
     this.deps.logger.info(
-      { query: request.query, skills: request.skills, location: request.location },
+      {
+        hasQuery: Boolean(request.query?.trim()),
+        skillCount: request.skills?.length ?? 0,
+        hasLocation: Boolean(request.location?.trim()),
+        remoteRequested: request.remote ?? null,
+        configuredSources: this.deps.jobSources.length,
+      },
       "JobIngestionService.fetchAndPersist",
     );
 
-    // Build a clean search query — use skills if query is empty
     const query = request.query || request.skills?.join(" ") || "";
-
-    // Resolve the free-text location into a real { city, country } so GCC and other
-    // regions are honored by the downstream job sources (instead of a hardwired "AE").
     const resolved = resolveLocation(request.location);
-
     const criteria = createJobSearchCriteria({
       query,
       skills: request.skills ?? [],
@@ -56,75 +104,137 @@ export class JobIngestionService {
       limit: 50,
     });
 
-    // 1) FETCH IN PARALLEL — all sources run concurrently instead of sequentially.
-    const results = await Promise.allSettled(
-      this.deps.jobSources.map(async (source) => {
-        this.deps.logger.info({ source: source.name }, "JobIngestionService: FETCHING from source");
-        const result = await source.search(criteria);
-        if (!result.ok) {
-          this.deps.logger.error(
-            { source: source.name, statusCode: result.error.statusCode, error: result.error.message },
-            "JobIngestionService: SOURCE FAILED",
-          );
-          throw Object.assign(new Error(result.error.message), {
-            source: source.name,
-            statusCode: result.error.statusCode,
-          });
-        }
-        this.deps.logger.info(
-          { source: source.name, count: result.value.jobs.length },
-          "JobIngestionService: SOURCE RESPONSE received",
-        );
-        return result.value.jobs;
-      }),
+    const results = await mapWithConcurrency(
+      this.deps.jobSources,
+      this.maxSourceConcurrency,
+      async (source): Promise<SourceExecutionResult> => this.fetchFromSource(source, criteria),
     );
 
-    // 2) COMBINE — flatten successful results; record failures.
     const failed: Array<{ source: string; error: string }> = [];
     const combined: Job[] = [];
-    for (const r of results) {
-      if (r.status === "fulfilled") {
-        combined.push(...r.value);
+    for (const result of results) {
+      if (result.error) {
+        failed.push({ source: result.source, error: result.error });
       } else {
-        const reason = r.reason as Error & { source?: string };
-        const source = reason.source ?? "unknown";
-        failed.push({ source, error: reason.message });
+        combined.push(...result.jobs);
       }
     }
 
     const fetched = combined.length;
-
-    // 3) DEDUPE ACROSS SOURCES — collapse the same posting scraped from multiple
-    // providers (e.g. LinkedIn + Indeed) into a single record.
     const unique = dedupeJobs(combined);
-    const duplicatesRemoved = fetched - unique.length;
-
     this.deps.logger.info(
-      { fetched, duplicatesRemoved, unique: unique.length },
+      { fetched, duplicatesRemoved: fetched - unique.length, unique: unique.length },
       "JobIngestionService: DEDUPED across sources",
     );
 
-    // 4) PERSIST — saveMany skips rows that already exist (stable per-source id).
     let inserted = 0;
-    const saveResult = await this.deps.jobRepository.saveMany(unique);
-    if (saveResult.ok) {
-      inserted = saveResult.value.length;
-      this.deps.logger.info(
-        { requested: unique.length, inserted },
-        "JobIngestionService: PERSISTED unique jobs",
-      );
-    } else {
-      this.deps.logger.error(
-        { error: saveResult.error.message, requested: unique.length },
-        "JobIngestionService: PERSIST FAILED",
-      );
+    if (unique.length > 0) {
+      const saveResult = await this.deps.jobRepository.saveMany(unique);
+      if (saveResult.ok) {
+        inserted = saveResult.value.length;
+      } else {
+        this.deps.logger.error(
+          { error: saveResult.error.message, requested: unique.length },
+          "JobIngestionService: PERSIST FAILED",
+        );
+      }
     }
 
     this.deps.logger.info(
       { fetched, unique: unique.length, inserted, failedSources: failed.length },
       "JobIngestionService.fetchAndPersist complete",
     );
-
     return { fetched, unique: unique.length, inserted, failed };
+  }
+
+  private async fetchFromSource(
+    source: IJobSource,
+    criteria: ReturnType<typeof createJobSearchCriteria>,
+  ): Promise<SourceExecutionResult> {
+    const startedAt = Date.now();
+    const state = this.sourceHealth.get(source.name) ?? { consecutiveFailures: 0, openUntil: 0 };
+    this.sourceHealth.set(source.name, state);
+
+    if (state.openUntil > Date.now()) {
+      const remainingMs = state.openUntil - Date.now();
+      const error = `Circuit breaker open; retry in ${Math.ceil(remainingMs / 1_000)} seconds`;
+      runtimeMetrics.incrementCounter("job_source_requests_total", { source: source.name, outcome: "circuit_open" });
+      this.deps.logger.warn({ source: source.name, remainingMs }, "Job source skipped by circuit breaker");
+      return { source: source.name, jobs: [], error, durationMs: 0, attempts: 0 };
+    }
+    if (state.openUntil !== 0) {
+      state.openUntil = 0;
+      this.deps.logger.info({ source: source.name }, "Job source circuit breaker half-open");
+    }
+
+    let lastError = "Unknown source error";
+    let attempts = 0;
+    for (let attempt = 0; attempt <= this.maxSourceRetries; attempt++) {
+      attempts++;
+      try {
+        const result = await this.withTimeout(
+          source.search(criteria),
+          this.sourceTimeoutMs,
+          source.name,
+        );
+        if (result.ok) {
+          state.consecutiveFailures = 0;
+          state.openUntil = 0;
+          const durationMs = Date.now() - startedAt;
+          runtimeMetrics.incrementCounter("job_source_requests_total", { source: source.name, outcome: "success" });
+          runtimeMetrics.observeHistogram("job_source_request_duration_ms", durationMs, [100, 250, 500, 1_000, 2_500, 5_000, 10_000, 30_000, 60_000], { source: source.name });
+          this.deps.logger.info(
+            { source: source.name, outcome: "success", durationMs, attempts, jobs: result.value.jobs.length },
+            "job_source_health",
+          );
+          return { source: source.name, jobs: result.value.jobs, durationMs, attempts };
+        }
+        const details = errorDetails(result.error);
+        lastError = details.message;
+        if (!details.retryable || attempt >= this.maxSourceRetries) break;
+      } catch (error) {
+        const details = errorDetails(error);
+        lastError = details.message;
+        if (!details.retryable || attempt >= this.maxSourceRetries) break;
+      }
+
+      const backoffMs = Math.min(2_000, 250 * 2 ** attempt) + Math.floor(Math.random() * 100);
+      await new Promise((resolve) => setTimeout(resolve, backoffMs));
+    }
+
+    state.consecutiveFailures++;
+    if (state.consecutiveFailures >= this.circuitBreakerThreshold) {
+      state.openUntil = Date.now() + this.circuitBreakerCooldownMs;
+      this.deps.logger.error(
+        { source: source.name, consecutiveFailures: state.consecutiveFailures, cooldownMs: this.circuitBreakerCooldownMs },
+        "Job source circuit breaker opened",
+      );
+    }
+    const durationMs = Date.now() - startedAt;
+    runtimeMetrics.incrementCounter("job_source_requests_total", { source: source.name, outcome: "failure" });
+    runtimeMetrics.observeHistogram("job_source_request_duration_ms", durationMs, [100, 250, 500, 1_000, 2_500, 5_000, 10_000, 30_000, 60_000], { source: source.name });
+    this.deps.logger.warn(
+      { source: source.name, outcome: "failure", durationMs, attempts, consecutiveFailures: state.consecutiveFailures },
+      "job_source_health",
+    );
+    return { source: source.name, jobs: [], error: lastError, durationMs, attempts };
+  }
+
+  private async withTimeout<T>(promise: Promise<T>, timeoutMs: number, source: string): Promise<T> {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    try {
+      return await Promise.race([
+        promise,
+        new Promise<T>((_, reject) => {
+          timer = setTimeout(() => {
+            const error = new Error(`Job source ${source} timed out after ${timeoutMs}ms`);
+            Object.assign(error, { retryable: true, statusCode: 0 });
+            reject(error);
+          }, timeoutMs);
+        }),
+      ]);
+    } finally {
+      if (timer) clearTimeout(timer);
+    }
   }
 }

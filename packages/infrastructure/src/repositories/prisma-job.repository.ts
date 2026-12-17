@@ -1,7 +1,7 @@
-import {ok,fail,DatabaseError,JobSchema} from "@job-search-bot/core";import type {IJobRepository,JobSearchResult,Job,JobSearchCriteria,ILogger,Result} from "@job-search-bot/core";import {getPrismaClient} from "../prisma/prisma.client.js";
-export interface PrismaJobRepositoryDependencies{readonly logger:ILogger;}
+import {ok,fail,DatabaseError,JobSchema} from "@job-search-bot/core";import type {IJobRepository,JobSearchResult,Job,JobSearchCriteria,ILogger,Result} from "@job-search-bot/core";import {getPrismaClient} from "../prisma/prisma.client.js";import type {PrismaClient} from "@prisma/client";
+export interface PrismaJobRepositoryDependencies{readonly logger:ILogger;readonly prisma?:PrismaClient;}
 export class PrismaJobRepository implements IJobRepository{
- private readonly prisma=getPrismaClient();constructor(private readonly deps:PrismaJobRepositoryDependencies){}
+ private readonly prisma:PrismaClient;constructor(private readonly deps:PrismaJobRepositoryDependencies){this.prisma=deps.prisma??getPrismaClient();}
  async findById(id:string):Promise<Result<Job,DatabaseError>>{try{const r=await this.prisma.job.findUnique({where:{id}});return r?ok(this.mapToJob(r as unknown as Record<string,unknown>)):fail(new DatabaseError("NOT_FOUND","Job not found",{id}));}catch(e){this.deps.logger.error({id,error:e instanceof Error?e.message:String(e)},"findById failed");return fail(new DatabaseError("QUERY_ERROR","Failed to find job",{id},true));}}
  async search(c:JobSearchCriteria):Promise<Result<JobSearchResult,DatabaseError>>{try{const clauses:Record<string,unknown>[]=[];const searchOr:Record<string,unknown>[]=[];
  if(c.query?.trim())for(const term of c.query.trim().split(/\s+/).filter(t=>t.length>=2))for(const field of ["title","company","description"])searchOr.push({[field]:{contains:term}});
@@ -11,8 +11,8 @@ export class PrismaJobRepository implements IJobRepository{
  if(c.location?.city)clauses.push({locationCity:{contains:c.location.city}});
  if(c.remote!==undefined)clauses.push({remote:c.remote});
  if(c.employmentType)clauses.push({employmentType:c.employmentType});
- if(c.visaSponsorship===true)clauses.push({OR:[{visaSponsorshipStatus:"available"},{visaSponsorship:true}]});
- if(c.salary){clauses.push({salaryCurrency:c.salary.currency});clauses.push({AND:[{OR:[{salaryMin:null},{salaryMin:{lte:c.salary.max}}]},{OR:[{salaryMax:null},{salaryMax:{gte:c.salary.min}}]}]});}
+ if(c.visaSponsorship===true)clauses.push({visaSponsorshipStatus:"available"});
+ if(c.salary){const overlap={AND:[{OR:[{salaryMin:null},{salaryMin:{lte:c.salary.max}}]},{OR:[{salaryMax:null},{salaryMax:{gte:c.salary.min}}]}]};clauses.push({OR:[{salaryCurrency:null},{AND:[{salaryCurrency:c.salary.currency},overlap]}]});}
  if(c.postedWithinDays!==undefined)clauses.push({postedAt:{gte:new Date(Date.now()-c.postedWithinDays*86400000)}});
  const where=clauses.length?{AND:clauses}:{};const total=await this.prisma.job.count({where:where as never});const rows=await this.prisma.job.findMany({where:where as never,orderBy:{postedAt:"desc"},skip:c.page*c.limit,take:c.limit});
  return ok({jobs:rows.map(r=>this.mapToJob(r as unknown as Record<string,unknown>)),total,page:c.page,totalPages:Math.ceil(total/c.limit)});

@@ -11,7 +11,7 @@
     "clean": "pnpm -r clean"
   },
   "engines": {
-    "node": ">=20.0.0"
+    "node": ">=22.0.0"
   },
   "packageManager": "pnpm@10.14.0+sha1.85759954ad817d248e2fed7f789f046a24f0327d",
   "pnpm": {

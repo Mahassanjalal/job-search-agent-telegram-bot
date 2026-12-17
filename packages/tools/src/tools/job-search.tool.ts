@@ -5,32 +5,36 @@ export interface JobSearchToolDependencies {
   readonly jobRepository: IJobRepository;
   readonly logger: ILogger;
 }
-
 export class JobSearchTool {
-  private readonly deps: JobSearchToolDependencies;
-
-  constructor(deps: JobSearchToolDependencies) {
-    this.deps = deps;
-  }
+  constructor(private readonly deps: JobSearchToolDependencies) {}
 
   public async execute(criteria: JobSearchCriteria): Promise<JobSearchResult> {
+    // Search terms, candidate skills and locations are personal data. Keep logs
+    // useful for operations without copying user-provided values into log storage.
     this.deps.logger.info(
-      { skills: criteria.skills, location: criteria.location?.city, remote: criteria.remote, query: criteria.query },
-      "JobSearchTool.execute: REQUEST (repo.search)",
+      {
+        hasQuery: Boolean(criteria.query?.trim()),
+        skillCount: criteria.skills.length,
+        hasLocation: Boolean(criteria.location),
+        remote: criteria.remote,
+        hasSalaryPreference: Boolean(criteria.salary),
+        visaSponsorshipRequired: criteria.visaSponsorship === true,
+      },
+      "JobSearchTool.execute: REQUEST",
     );
 
     const result = await this.deps.jobRepository.search(criteria);
-
     return result.match({
       ok: (searchResult) => {
         this.deps.logger.info(
           { returned: searchResult.jobs.length, total: searchResult.total, page: searchResult.page },
-          "JobSearchTool.execute: RESPONSE (repo.search ok)",
+          "JobSearchTool.execute: RESPONSE",
         );
         return searchResult;
       },
       err: (error) => {
-        this.deps.logger.error({ error: error.message, context: error.context }, "JobSearchTool.search failed");
+        // Database error context may include the original criteria; never log it.
+        this.deps.logger.error({ error: error.message, code: error.code }, "JobSearchTool.search failed");
         throw error;
       },
     });

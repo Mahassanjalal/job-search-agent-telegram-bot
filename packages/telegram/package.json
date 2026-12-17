@@ -14,7 +14,10 @@
     "start": "tsx src/index.ts",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
-    "clean": "rm -rf dist"
+    "clean": "rm -rf dist",
+    "start:worker": "tsx src/worker.ts",
+    "start:all": "tsx src/supervisor.ts",
+    "notifications:admin": "tsx src/notifications-admin.ts"
   },
   "dependencies": {
     "@job-search-bot/core": "workspace:*",

@@ -3,11 +3,12 @@
 ## Development Setup
 
 ```bash
-pnpm install
+pnpm install --frozen-lockfile
+pnpm --filter @job-search-bot/infrastructure db:generate
+pnpm --filter @job-search-bot/infrastructure db:deploy
+pnpm -r typecheck
+pnpm -r test
 pnpm -r build
-cd packages/infrastructure
-npx prisma db push --schema=src/prisma/schema.prisma
-cd ../..
 ```
 
 ## Code Style
@@ -32,7 +33,7 @@ cd ../..
 
 1. **Port** — Define interface in `packages/core/src/ports/`
 2. **Infrastructure** — Implement in `packages/infrastructure/src/`
-3. **Agent** — Add prompt + agent if AI reasoning is needed
+3. **Agent** — Add prompt + agent if AI reasoning is needed; do not assume existing agent factories are wired into runtime
 4. **Application** — Wire in service, add DTOs
 5. **Telegram** — Add handler, register in bot
 6. **Test** — Unit test each layer independently
@@ -52,7 +53,7 @@ Telegram → Application → Agents → Tools → Repositories → Database
 ## Testing
 
 - **Vitest** — each package runs `vitest run`
-- **Unit tests** for every service, tool, repository, and agent
+- **Unit tests** for changed services, tools, repositories and agents; add integration tests for critical workflows
 - Mock external APIs (SerpAPI, Redis, Prisma) at the port boundary
 - Test ranking logic with known inputs and expected scores
 
@@ -63,9 +64,10 @@ pnpm --filter @job-search-bot/core test -- --watch
 ## Database Changes
 
 ```bash
-cd packages/infrastructure
-npx prisma generate --schema=src/prisma/schema.prisma
-npx prisma db push --schema=src/prisma/schema.prisma
+pnpm --filter @job-search-bot/infrastructure db:generate
+pnpm --filter @job-search-bot/infrastructure db:dev
+# Commit schema.prisma and the generated migration directory.
+# Production applies committed migrations with db:deploy.
 ```
 
 After schema changes, update:
