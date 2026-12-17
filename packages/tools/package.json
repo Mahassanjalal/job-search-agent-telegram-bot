@@ -17,7 +17,7 @@
   },
   "dependencies": {
     "@job-search-bot/core": "workspace:*",
-    "pino": "^9.0.0"
+    "pino": "^10.4.0"
   },
   "devDependencies": {
     "typescript": "^5.5.0",
